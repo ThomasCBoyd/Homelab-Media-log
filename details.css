@@ -34,7 +34,7 @@ html:has(body.cinematic){background:#061735}
  .cinematic input[type=text],.cinematic textarea{font-size:16px}
  .cinematic .season-head{flex-wrap:wrap}
  .cinematic .season-head strong{min-width:100px}
- .cinematic .episode-heading,.cinematic .episode-row{grid-template-columns:minmax(0,1fr) 44px 44px 44px;gap:3px}
+ .cinematic .episode-heading,.cinematic .episode-row{grid-template-columns:minmax(0,1fr) 44px 44px 44px 46px;gap:3px}
  .cinematic .episode-row .circle{grid-row:auto;width:44px;height:44px}
  .cinematic .episode-row .circle.minus{grid-column:2}
  .cinematic .episode-heading span:nth-last-child(-n+2){display:none}
@@ -54,7 +54,7 @@ html:has(body.cinematic){background:#061735}
 .cinematic .season-head strong{font-size:14px;min-width:0}.cinematic .season-meta{font-size:11px}.cinematic .pill{font-size:10px;padding:3px 7px}
 .cinematic .season-body{padding:6px 8px}.cinematic .season-tools{gap:5px;margin-bottom:5px}
 .cinematic .season-tools button{font-size:11px;padding:6px 8px;min-height:36px}
-.cinematic .episode-heading,.cinematic .episode-row{grid-template-columns:minmax(0,1fr) 44px 44px 44px 36px 36px;gap:2px}
+.cinematic .episode-heading,.cinematic .episode-row{grid-template-columns:minmax(0,1fr) 44px 44px 44px 46px 36px 36px;gap:2px}
 .cinematic .episode-heading{padding:5px 0;font-size:10px}
 .cinematic .episode-row{min-height:46px;padding:1px 0}
 .cinematic .ep-name strong{font-size:12px;line-height:1.4}.cinematic .ep-name small{font-size:10px;margin-top:2px}
@@ -66,7 +66,7 @@ html:has(body.cinematic){background:#061735}
 .cinematic .movie{padding:8px 0}.cinematic .movie-poster{width:44px;height:66px}
 @media(max-width:600px){
  .cinematic .season-head{flex-wrap:wrap}.cinematic .season-head strong{flex:1}.cinematic .season-meta{margin-left:auto}
- .cinematic .episode-heading,.cinematic .episode-row{grid-template-columns:minmax(0,1fr) 40px 40px 44px}
+ .cinematic .episode-heading,.cinematic .episode-row{grid-template-columns:minmax(0,1fr) 40px 40px 44px 46px}
  .cinematic .episode-row .circle{grid-row:2}.cinematic .episode-row .circle:not(.minus){grid-column:2}.cinematic .episode-row .circle.minus{grid-column:3}
  .cinematic .episode-heading span:nth-last-child(-n+2){display:none}
  .cinematic .episode-row:has(.editor) .editor{grid-row:auto}
@@ -74,7 +74,7 @@ html:has(body.cinematic){background:#061735}
 }
 
 /* Small, optically centered episode actions; status controls keep their own columns. */
-.cinematic .episode-actions{display:flex;gap:4px;grid-column:5/7;justify-content:center;align-items:center}
+.cinematic .episode-actions{display:flex;gap:4px;grid-column:6/8;justify-content:center;align-items:center}
 .cinematic .episode-actions .circle{width:28px;height:28px;min-height:28px;padding:0;border-radius:5px;position:relative;display:grid;place-items:center;font-size:0;background:#164574;border-color:#6592bd;line-height:1}
 .cinematic .episode-actions .circle.minus{background:#58263c;border-color:#bc6680}
 .cinematic .episode-actions .circle::before,.cinematic .episode-actions .circle:not(.minus)::after{content:'';position:absolute;inset:0;margin:auto;width:10px;height:2px;background:currentColor;border-radius:1px}
@@ -86,6 +86,7 @@ html:has(body.cinematic){background:#061735}
  .cinematic .episode-row>.tick:nth-child(2){grid-column:2}
  .cinematic .episode-row>.tick:nth-child(3){grid-column:3}
  .cinematic .episode-row>.tick:nth-child(4){grid-column:4}
+ .cinematic .episode-row>.tick:nth-child(5){grid-column:5}
  .cinematic .episode-actions{grid-column:1;grid-row:2;justify-content:flex-start;margin-top:4px}
  .cinematic .episode-actions .circle{grid-column:auto;grid-row:auto}
 }
