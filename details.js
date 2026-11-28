@@ -75,7 +75,7 @@ window.TVLandDetails = (() => {
     let root = document.getElementById('seriesStatuses');
     if (!root) { root = document.createElement('div'); root.id = 'seriesStatuses'; root.className = 'series-statuses'; document.getElementById('meta').after(root); }
     root.replaceChildren();
-    for (const [field, label] of [['owned','Owned'],['ripped','Ripped'],['added','In Jellyfin']]) {
+    for (const [field, label] of [['owned','Owned'],['ripped','Ripped'],['added','In Jellyfin'],['ampchor','In Ampchor']]) {
       const badge = document.createElement('span'); badge.textContent = label + (show[field] ? ' ✓' : ' —'); root.append(badge);
     }
     root.setAttribute('aria-label', 'Saved series-level statuses; episode tracking is separate');
