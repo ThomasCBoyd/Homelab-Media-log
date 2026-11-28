@@ -1,7 +1,7 @@
 /* Collections project existing records; only explicit tracking edits are persisted. */
 (function(root){
 'use strict';
-const fields=['owned','ripped','added'],labels=['Owned','Ripped','Added to Jellyfin'];
+const fields=['owned','ripped','added','ampchor'],labels=['Owned','Ripped','Added to Jellyfin','Added to Ampchor'];
 const key=value=>String(value),same=(a,b)=>key(a)===key(b);
 const unique=list=>{const seen=new Set();return list.filter(x=>{if(x.id==null)return true;const id=key(x.id);if(seen.has(id))return false;seen.add(id);return true})};
 function detail(data,item){return (item.type==='show'?data.showDetails:data.movieDetails)?.[key(item.id)]||{}}
