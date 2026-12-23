@@ -32,8 +32,24 @@ nav.display-nav[hidden]{display:none!important}
 @media(min-width:700px){.collection-brand{font-size:23px}.main-tabs button{font-size:14px}}
 .list-delete{display:block;background:transparent;color:#bed8ef;border:0;text-decoration:underline;font-size:12px;font-weight:normal;padding:10px 4px;min-height:40px;text-align:left}.child .list-delete{grid-column:1}
 
-</style><link rel="manifest" href="./manifest.webmanifest"><meta name="theme-color" content="#10366e"><link rel="icon" href="./icon.svg"></head><body><main><header><h1>📺 Classic Comcast</h1><div>DVD Research &amp; Collection Guide</div><p id="stats"></p><p id="seasonStats" class="muted"></p></header><div class="tools"><div class="search-box" id="searchBox"><label for="search" class="search-sr-only">Search your collection, Comcast channels, and TMDB</label><input id="search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchSuggestions" aria-describedby="searchHelp" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Search titles, seasons, channels, or TMDB…"><button id="searchDone" class="search-done" type="button" aria-label="Done searching, dismiss keyboard">Done</button><button id="searchClear" class="search-clear" type="button" aria-label="Clear search" hidden>×</button><ul id="searchSuggestions" class="search-suggestions" role="listbox" aria-label="Search suggestions" hidden></ul><span id="searchHelp" class="search-sr-only">Type at least two characters for TMDB results. Use arrow keys to browse suggestions, Enter to open or preview, or Escape to dismiss.</span><span id="searchStatus" class="search-sr-only" role="status" aria-live="polite" aria-atomic="true"></span></div><button id="addChannel">+ Channel</button><button id="backup">Backup</button><button id="restore">Restore</button><button id="import">Import Shows</button><button id="scanPosters">↻ Repair All Metadata</button></div><p id="metadataStatus" class="muted" role="status"></p><div class="view-switch main-tabs" role="group" aria-label="Collection sections"><button id="homeTab">⌂ Home</button><button id="guideTab">📺 TV Guide</button><button id="movieTab">🎬 Movies</button><button id="collectionsTab">Collections</button><button id="dashboardTab">📊 Dashboard</button></div><div class="filterbar" id="filterBar"><label for="statusFilter">Show</label><select id="statusFilter" aria-label="Filter collection by status"><option value="all">All titles</option><option value="owned">Owned</option><option value="missing">Not owned</option><option value="unripped">Not ripped</option><option value="unadded">Not in Jellyfin</option></select><button id="clearFilters">Clear Filters</button></div><div id="content"></div></main><nav class="display-nav"><button id="listView">☰ List View</button><button id="gridView">▦ Poster Grid</button></nav><input id="restoreFile" type="file" accept=".json,application/json" hidden><input id="importFile" type="file" accept=".json,application/json" hidden>
+#searchBox #scanMedia{position:absolute;right:69px;top:3px;width:44px;height:44px;padding:0;background:transparent;color:#10366b;display:grid;place-items:center;z-index:2}
+#searchBox .search-clear{right:113px}
+#searchBox.search-box input{padding-right:158px}
+#searchBox.search-box input:placeholder-shown{padding-right:116px}
+#mediaScan{background:#092750;color:white;border:1px solid #ffd15a;border-radius:16px;width:min(94vw,460px);max-height:88dvh;padding:15px;overflow:auto;overscroll-behavior:contain}
+#mediaScan::backdrop{background:#020c20c9}
+#mediaScan .buttons{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;align-items:center}
+#mediaScan button{font-size:14px;min-height:44px;padding:8px;flex:1}
+#mediaScan button.secondary{background:#123967;color:white;border:1px solid #6492bc}
+#mediaScan input[type=text]{width:100%;padding:11px;border-radius:8px;font-size:16px;background:white;color:#092750}
+#mediaScan img{width:42px;max-height:65px;object-fit:contain}
+#mediaScan .result{display:flex;align-items:center;gap:10px;text-align:left;width:100%;margin:6px 0}
+#mediaScan button:disabled{opacity:.65}
+#mediaScan h2{margin:0;color:#ffd15a;flex:3}
+#mediaScan p{color:#cbe3fa;font-size:14px}
+</style><link rel="manifest" href="./manifest.webmanifest"><meta name="theme-color" content="#10366e"><link rel="icon" href="./icon.svg"></head><body><main><header><h1>📺 Classic Comcast</h1><div>DVD Research &amp; Collection Guide</div><p id="stats"></p><p id="seasonStats" class="muted"></p></header><div class="tools"><div class="search-box" id="searchBox"><label for="search" class="search-sr-only">Search your collection, Comcast channels, and TMDB</label><input id="search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchSuggestions" aria-describedby="searchHelp" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Search titles, seasons, channels, or TMDB…"><button type="button" id="scanMedia" aria-label="Scan media" onclick="openMediaScanner()"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h4l2-3h6l2 3h4q1 0 1 2v11q0 1-2 1H4q-2 0-2-2V8q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></svg></button><button id="searchDone" class="search-done" type="button" aria-label="Done searching, dismiss keyboard">Done</button><button id="searchClear" class="search-clear" type="button" aria-label="Clear search" hidden>×</button><ul id="searchSuggestions" class="search-suggestions" role="listbox" aria-label="Search suggestions" hidden></ul><span id="searchHelp" class="search-sr-only">Type at least two characters for TMDB results. Use arrow keys to browse suggestions, Enter to open or preview, or Escape to dismiss.</span><span id="searchStatus" class="search-sr-only" role="status" aria-live="polite" aria-atomic="true"></span></div><button id="addChannel">+ Channel</button><button id="backup">Backup</button><button id="restore">Restore</button><button id="import">Import Shows</button><button id="scanPosters">↻ Repair All Metadata</button></div><p id="metadataStatus" class="muted" role="status"></p><div class="view-switch main-tabs" role="group" aria-label="Collection sections"><button id="homeTab">⌂ Home</button><button id="guideTab">📺 TV Guide</button><button id="movieTab">🎬 Movies</button><button id="collectionsTab">Collections</button><button id="dashboardTab">📊 Dashboard</button></div><div class="filterbar" id="filterBar"><label for="statusFilter">Show</label><select id="statusFilter" aria-label="Filter collection by status"><option value="all">All titles</option><option value="owned">Owned</option><option value="missing">Not owned</option><option value="unripped">Not ripped</option><option value="unadded">Not in Jellyfin</option></select><button id="clearFilters">Clear Filters</button></div><div id="content"></div></main><nav class="display-nav"><button id="listView">☰ List View</button><button id="gridView">▦ Poster Grid</button></nav><input id="restoreFile" type="file" accept=".json,application/json" hidden><input id="importFile" type="file" accept=".json,application/json" hidden>
 <script src="./metadata.js?v=20261030-tmdb"></script>
+<script src="./scanner.js"></script>
 <script src="./search.js?v=20261030-tmdb"></script>
 <link rel="stylesheet" href="./collections.css?v=ventura-1.2"><script src="./collections.js?v=20261028-cinema"></script>
 <script src="./home.js?v=20261028-2"></script>
@@ -198,11 +214,12 @@ const homeView=ClassicHome.create({initialState:previous?.home?{...previous.home
 const metadata=ClassicMetadata.create({getData:()=>data,getPosters:()=>posters,save:()=>{save();savePosters()},changed:()=>render(),status:message=>$('metadataStatus').textContent=message});
 function requestPosterScan(){setTimeout(()=>metadata.scan(),0)}
 async function scanPosters(force=false){const control=$('scanPosters');control.disabled=true;$('metadataStatus').textContent='Checking collection metadata…';try{return await metadata.scan({refresh:force})}finally{control.disabled=false}}
-function discoveryDuplicate(source,record){
+function discoveryDuplicate(source,record){return !!existingTitle(source,record)}
+function existingTitle(source,record){
  const kind=source.kind==='show'?'show':'movie',bucket=kind==='show'?'showDetails':'movieDetails',key=String(record.id);
  const candidates=[...record.items.filter(x=>x.type===kind)];
- if(kind==='movie')for(const parent of record.items.filter(x=>x.type==='movie'))candidates.push(...record.collectionChildren.filter(x=>String(x.parentId)===String(parent.id)));
- return candidates.some(item=>{
+ if(kind==='movie')for(const parent of record.items.filter(x=>x.type==='movie'))candidates.push(...(record.collectionChildren||[]).filter(x=>String(x.parentId)===String(parent.id)));
+ return candidates.find(item=>{
   const detail=record[bucket]?.[String(item.id)]||{},known=Number(detail.tmdbId||detail.metadataLookup?.id||item.tmdbId);
   if(known===Number(source.id))return true;
   const a=ClassicMetadata.normalize(ClassicMetadata.titleParts(item.title).title),b=ClassicMetadata.normalize(source.title);
@@ -251,6 +268,16 @@ function readableCollectionForDiscovery(){
   return latest&&Array.isArray(latest.items)&&Array.isArray(latest.channels)?latest:null;
  }catch{return null}
 }
+function appendDiscovery(next,source,info,channel,owned){
+    const values=ClassicMetadata.fields(info),title=info.title||info.name||source.title,year=values.year||source.year;
+    const id=uid(),type=source.kind==='show'?'show':'movie';
+    next.collectionChildren ||= [];next.showDetails ||= {};next.movieDetails ||= {};
+    next.items.push({id,type,title,channel:type==='show'?(channel||null):null,owned,ripped:false,added:false});
+    const bucket=type==='show'?next.showDetails:next.movieDetails;
+    const identityType=type==='show'?'tv':'movie',identity=[identityType,ClassicMetadata.normalize(ClassicMetadata.titleParts(title).title),year||''].join('|');
+    bucket[id]={...values,tmdb:{...info,id:Number(source.id)},tmdbId:Number(source.id),metadataLookup:{id:Number(source.id),status:'ok',identity,updatedAt:Date.now()}};
+    return id;
+}
 async function previewTMDB(source,fromCustomCollection=false){
  const overlay=el('div','tmdb-preview-overlay'),dialog=el('section','tmdb-preview');overlay.setAttribute('role','presentation');dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','tmdbPreviewTitle');
  const heading=el('h2','','TMDB discovery preview');heading.id='tmdbPreviewTitle';const message=el('p','muted','Loading full details from the existing metadata service…');dialog.append(heading,message);overlay.append(dialog);document.body.append(overlay);
@@ -271,14 +298,9 @@ async function previewTMDB(source,fromCustomCollection=false){
    const current=readableCollectionForDiscovery();
    if(!current){message.textContent='Your collection cannot be safely saved right now. Nothing was added.';add.disabled=false;return}
    if(discoveryDuplicate(source,current)){message.textContent='This title is already in your collection. Nothing was added.';add.textContent='Already in your collection';return}
-   let next;
+   let next,id;
    try{
-    next=JSON.parse(JSON.stringify(current));const id=uid(),type=source.kind==='show'?'show':'movie';
-    next.collectionChildren ||= [];next.showDetails ||= {};next.movieDetails ||= {};
-    next.items.push({id,type,title,channel:type==='show'?(channelChoice.select.value||null):null,owned:false,ripped:false,added:false});
-    const bucket=type==='show'?next.showDetails:next.movieDetails;
-    const identityType=type==='show'?'tv':'movie',identity=[identityType,ClassicMetadata.normalize(ClassicMetadata.titleParts(title).title),year||''].join('|');
-    bucket[id]={...values,tmdb:{...info,id:Number(source.id)},tmdbId:Number(source.id),metadataLookup:{id:Number(source.id),status:'ok',identity,updatedAt:Date.now()}};
+    next=JSON.parse(JSON.stringify(current));id=appendDiscovery(next,source,info,channelChoice?.select.value,false);
     localStorage.setItem(KEY,JSON.stringify(next));
    }catch(error){message.textContent='Could not save this title. Your collection was left unchanged.';add.disabled=false;return}
    data=next;message.textContent='Added to '+destination+'.';if(!fromCustomCollection){render();rememberPlace()}if(fromCustomCollection){overlay.remove();const resolve=finish;finish=null;resolve?.({id})}else close();
