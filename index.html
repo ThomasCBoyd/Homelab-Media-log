@@ -53,11 +53,25 @@ nav.display-nav[hidden]{display:none!important}
   display:grid;grid-template-rows:minmax(0,1fr) 56px auto;background:#061735;
 }
 #mediaScan.scanning > :not(.camera-preview,.camera-message,.camera-controls){display:none}
-#mediaScan .camera-preview{position:relative;overflow:hidden;grid-row:1}
+#mediaScan .camera-preview{position:relative;overflow:hidden;grid-row:1;container-type:size}
 #mediaScan video{display:block;width:100%;height:100%;object-fit:cover}
 #mediaScan .camera-guide{
-  position:absolute;inset:0;margin:auto;width:94%;height:min(60%,95vw);
-  border:2px solid #ffd15a;border-radius:12px;box-shadow:0 0 0 100vmax #02112455;
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:96%;max-height:90%;aspect-ratio:5/7;
+  width:min(96%,64cqh);
+  pointer-events:none;box-shadow:0 0 0 100vmax #02112433;
+  --gold:linear-gradient(#ffd15a,#ffd15a);
+  --arm:clamp(20px,12cqw,6cqh);
+  --line:clamp(4px,2cqw,8px);
+  background:
+    var(--gold) left top/var(--arm) var(--line) no-repeat,
+    var(--gold) left top/var(--line) var(--arm) no-repeat,
+    var(--gold) right top/var(--arm) var(--line) no-repeat,
+    var(--gold) right top/var(--line) var(--arm) no-repeat,
+    var(--gold) left bottom/var(--arm) var(--line) no-repeat,
+    var(--gold) left bottom/var(--line) var(--arm) no-repeat,
+    var(--gold) right bottom/var(--arm) var(--line) no-repeat,
+    var(--gold) right bottom/var(--line) var(--arm) no-repeat;
 }
 #mediaScan.scanning .camera-message{
   grid-row:2;margin:auto;text-align:center;padding:0 14px;overflow-wrap:anywhere;
