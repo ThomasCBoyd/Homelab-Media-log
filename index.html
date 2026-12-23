@@ -47,6 +47,27 @@ nav.display-nav[hidden]{display:none!important}
 #mediaScan button:disabled{opacity:.65}
 #mediaScan h2{margin:0;color:#ffd15a;flex:3}
 #mediaScan p{color:#cbe3fa;font-size:14px}
+#mediaScan.scanning{
+  position:fixed;inset:0;margin:auto;width:100vw;height:100vh;height:100dvh;
+  max-width:none;max-height:none;padding:0;border:0;border-radius:0;overflow:hidden;
+  display:grid;grid-template-rows:minmax(0,1fr) 56px auto;background:#061735;
+}
+#mediaScan.scanning > :not(.camera-preview,.camera-message,.camera-controls){display:none}
+#mediaScan .camera-preview{position:relative;overflow:hidden;grid-row:1}
+#mediaScan video{display:block;width:100%;height:100%;object-fit:cover}
+#mediaScan .camera-guide{
+  position:absolute;inset:0;margin:auto;width:94%;height:min(60%,95vw);
+  border:2px solid #ffd15a;border-radius:12px;box-shadow:0 0 0 100vmax #02112455;
+}
+#mediaScan.scanning .camera-message{
+  grid-row:2;margin:auto;text-align:center;padding:0 14px;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+#mediaScan.scanning .camera-controls{
+  grid-row:3;margin:0;padding:0 14px max(14px,env(safe-area-inset-bottom));
+  padding-inline:max(14px,env(safe-area-inset-left),env(safe-area-inset-right));
+}
+#mediaScan.scanning .camera-controls .secondary{display:none}
 </style><link rel="manifest" href="./manifest.webmanifest"><meta name="theme-color" content="#10366e"><link rel="icon" href="./icon.svg"></head><body><main><header><h1>📺 Classic Comcast</h1><div>DVD Research &amp; Collection Guide</div><p id="stats"></p><p id="seasonStats" class="muted"></p></header><div class="tools"><div class="search-box" id="searchBox"><label for="search" class="search-sr-only">Search your collection, Comcast channels, and TMDB</label><input id="search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchSuggestions" aria-describedby="searchHelp" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Search titles, seasons, channels, or TMDB…"><button type="button" id="scanMedia" aria-label="Scan media" onclick="openMediaScanner()"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h4l2-3h6l2 3h4q1 0 1 2v11q0 1-2 1H4q-2 0-2-2V8q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></svg></button><button id="searchDone" class="search-done" type="button" aria-label="Done searching, dismiss keyboard">Done</button><button id="searchClear" class="search-clear" type="button" aria-label="Clear search" hidden>×</button><ul id="searchSuggestions" class="search-suggestions" role="listbox" aria-label="Search suggestions" hidden></ul><span id="searchHelp" class="search-sr-only">Type at least two characters for TMDB results. Use arrow keys to browse suggestions, Enter to open or preview, or Escape to dismiss.</span><span id="searchStatus" class="search-sr-only" role="status" aria-live="polite" aria-atomic="true"></span></div><button id="addChannel">+ Channel</button><button id="backup">Backup</button><button id="restore">Restore</button><button id="import">Import Shows</button><button id="scanPosters">↻ Repair All Metadata</button></div><p id="metadataStatus" class="muted" role="status"></p><div class="view-switch main-tabs" role="group" aria-label="Collection sections"><button id="homeTab">⌂ Home</button><button id="guideTab">📺 TV Guide</button><button id="movieTab">🎬 Movies</button><button id="collectionsTab">Collections</button><button id="dashboardTab">📊 Dashboard</button></div><div class="filterbar" id="filterBar"><label for="statusFilter">Show</label><select id="statusFilter" aria-label="Filter collection by status"><option value="all">All titles</option><option value="owned">Owned</option><option value="missing">Not owned</option><option value="unripped">Not ripped</option><option value="unadded">Not in Jellyfin</option></select><button id="clearFilters">Clear Filters</button></div><div id="content"></div></main><nav class="display-nav"><button id="listView">☰ List View</button><button id="gridView">▦ Poster Grid</button></nav><input id="restoreFile" type="file" accept=".json,application/json" hidden><input id="importFile" type="file" accept=".json,application/json" hidden>
 <script src="./metadata.js?v=20261030-tmdb"></script>
 <script src="./scanner.js"></script>
