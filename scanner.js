@@ -11,6 +11,25 @@ async function scanLibrary(name, path) {
   return window[name];
 }
 
+async function coverReader(){
+  const ocr=await scanLibrary('Tesseract','tesseract.js@5.1.1/dist/tesseract.min.js');
+  const worker=await ocr.createWorker('eng');
+  await worker.setParameters({tessedit_pageseg_mode:'11'});
+  return worker;
+}
+
+async function readCoverTitle(worker,canvas){
+  const {data}=await worker.recognize(canvas);
+  const lines=data.lines.map(line=>({
+    text:line.text.replace(/\b(blu[- ]?ray|ultra hd|dvd|digital code|4k|complete series|season \d+|\d+[- ]film collection)\b/gi,' ')
+      .replace(/[^\p{L}\p{N}’'&: -]/gu,' ').replace(/\s+/g,' ').trim(),
+    height:line.bbox.y1-line.bbox.y0,
+    confidence:line.confidence
+  })).filter(line=>line.confidence>=40 && line.text.length>=2);
+  const tallest=Math.max(...lines.map(line=>line.height));
+  return lines.filter(line=>line.height>=tallest*0.6).slice(0,3).map(line=>line.text).join(' ');
+}
+
 async function readMediaPhoto(file, barcode) {
   const image = new Image();
   image.src = URL.createObjectURL(file);
@@ -32,14 +51,9 @@ async function readMediaPhoto(file, barcode) {
       if (!/^\d{8,14}$/.test(result.getText())) throw Error('Unreadable code');
       return result.getText();
     }
-    const ocr = await scanLibrary('Tesseract', 'tesseract.js@5.1.1/dist/tesseract.min.js');
-    const worker = await ocr.createWorker('eng');
-    try {
-      const result = await worker.recognize(canvas);
-      return result.data.text.split(/\r?\n/).map(line => line.trim())
-        .filter(line => /[a-z]{2}/i.test(line) && !/blu-ray|ultra hd|^dvd|digital code/i.test(line))
-        .slice(0, 4).join(' ');
-    } finally { await worker.terminate(); }
+    const worker=await coverReader();
+    try {return await readCoverTitle(worker,canvas);}
+    finally {await worker.terminate();}
   } finally { URL.revokeObjectURL(image.src); }
 }
 
@@ -72,10 +86,101 @@ function openMediaScanner() {
   const footer = el('div','buttons');
   footer.append(save);
   dialog.append(heading,tabs,photos,message,query,actions,results,review,group,channels.wrap,footer);
-  dialog.onclose = () => { generation++; dialog.remove(); };
-  function setMode(next) {
+  const preview = el('div');
+  preview.style.cssText='position:relative;overflow:hidden;border-radius:10px;background:#061735';
+  const video = el('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.style.cssText='width:100%;display:block;max-height:42dvh;object-fit:cover';
+  const guide = el('div');
+  guide.style.cssText='position:absolute;inset:30% 4%;border:2px solid #ffd15a;border-radius:8px;box-shadow:0 0 0 100vh #02112499';
+  preview.append(video,guide);
+  preview.hidden = true;
+  dialog.insertBefore(preview,photos);
+  const live = button('Scan live','',()=>preview.hidden ? startCamera() : stopCamera());
+  let cameraWorker;
+  function stopCamera(){
     generation++;
+    video.srcObject?.getTracks().forEach(track=>track.stop());
+    video.srcObject=null;
+    cameraWorker?.terminate();
+    cameraWorker=null;
+    preview.hidden=true;
+    live.textContent='Scan live';
+    if(dialog.open) message.textContent='Scan stopped. You can edit the title below.';
+  }
+  function pauseCamera(){
+    if(document.hidden && !preview.hidden) stopCamera();
+  }
+  document.addEventListener('visibilitychange',pauseCamera);
+  window.addEventListener('pagehide',stopCamera);
+  dialog.onclose=()=>{
+    stopCamera();
+    document.removeEventListener('visibilitychange',pauseCamera);
+    window.removeEventListener('pagehide',stopCamera);
+    dialog.remove();
+  };
+  async function startCamera(){
+    const ticket=++generation;
+    const active=()=>ticket===generation && dialog.open;
+    preview.hidden=false;
+    live.textContent='Stop scan';
+    results.replaceChildren();
+    query.value='';
+    message.textContent='Allow camera access to scan the title.';
+    try {
+      const stream=await navigator.mediaDevices.getUserMedia({
+        video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false
+      });
+      if(!active()){stream.getTracks().forEach(track=>track.stop());return;}
+      video.srcObject=stream;
+      await video.play();
+      if(!active()) return;
+      message.textContent='Center the title in the gold frame. Loading text reader…';
+      const worker=await coverReader();
+      if(!active()){worker.terminate();return;}
+      cameraWorker=worker;
+      const frame=el('canvas');
+      let previous='';
+      for(let attempt=0;active() && attempt<20;attempt++){
+        await new Promise(resolve=>setTimeout(resolve,450));
+        if(!active()) return;
+        const scale=Math.max(video.clientWidth/video.videoWidth,video.clientHeight/video.videoHeight);
+        const w=video.clientWidth*0.92/scale,h=video.clientHeight*0.4/scale;
+        if(!w || !h || video.readyState<2) continue;
+        frame.width=1100;
+        frame.height=Math.round(1100*h/w);
+        const ctx=frame.getContext('2d');
+        ctx.filter='grayscale(1) contrast(1.5)';
+        ctx.drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,frame.width,frame.height);
+        const title=await readCoverTitle(worker,frame);
+        if(!active()) return;
+        if(title) query.value=title;
+        if(title && title.toLowerCase()===previous){
+          stopCamera();
+          await find();
+          return;
+        }
+        previous=title.toLowerCase();
+        message.textContent=title?'Hold steady to search for “'+title+'”…':'Fit only the title inside the gold frame. Avoid glare.';
+      }
+      if(active()){
+        stopCamera();
+        message.textContent='Couldn’t get a steady match. Edit the title or scan again.';
+      }
+    } catch(error){
+      if(!active()) return;
+      const opened=!!video.srcObject;
+      stopCamera();
+      message.textContent=opened?'Text reader unavailable. Check your connection or enter the title.':
+        'Camera unavailable. Allow camera access in Safari, choose a photo, or enter the title.';
+    }
+  }
+
+  function setMode(next) {
+    stopCamera();
     mode = next;
+    photos.replaceChildren(mode==='Barcode'?button('Take photo','',()=>pick(true)):live,button('Choose photo','secondary',()=>pick(false)));
     tabs.replaceChildren();
     for (const name of ['Cover','Barcode','Batch']) {
       const tab = button(name,name===mode?'':'secondary',()=>setMode(name));
@@ -84,11 +189,12 @@ function openMediaScanner() {
     }
     message.textContent = mode==='Barcode'?'Photograph the barcode straight on.':
       mode==='Batch'?'Scan each cover and select its match. Review the batch below.':
-      'Fill the frame with the title. Check the text before searching.';
+      'Tap Scan live and hold the title in the gold frame. A steady reading searches TMDB.';
     results.replaceChildren();
     query.value = '';
   }
   function pick(camera) {
+    if(!preview.hidden) stopCamera();
     const input = el('input');
     input.type = 'file';
     input.accept = 'image/*';
@@ -129,10 +235,11 @@ function openMediaScanner() {
     };
     input.click();
   }
-  photos.append(button('Take photo','',()=>pick(true)),button('Choose photo','secondary',()=>pick(false)));
-  query.oninput = () => { generation++; results.replaceChildren(); };
+
+  query.oninput = () => { if(!preview.hidden) stopCamera(); generation++; results.replaceChildren(); };
   query.onkeydown = event => { if(event.key==='Enter') find(); };
   async function find() {
+    if(!preview.hidden) stopCamera();
     const term = query.value.trim();
     if (term.length<2) {message.textContent='Enter at least two characters.';return;}
     const ticket = ++generation;
@@ -183,6 +290,7 @@ function openMediaScanner() {
     save.textContent='Confirm selections';
   }
   async function commit() {
+    if(!preview.hidden) stopCamera();
     const ticket=++generation;
     const selected=queue.slice();
     const name=group.hidden?'':group.value.trim();
