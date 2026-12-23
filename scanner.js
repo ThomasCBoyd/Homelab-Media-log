@@ -87,17 +87,21 @@ function openMediaScanner() {
   footer.append(save);
   dialog.append(heading,tabs,photos,message,query,actions,results,review,group,channels.wrap,footer);
   const preview = el('div');
-  preview.style.cssText='position:relative;overflow:hidden;border-radius:10px;background:#061735';
+  preview.className='camera-preview';
+  photos.classList.add('camera-controls');
+  message.className='camera-message';
   const video = el('video');
   video.muted = true;
   video.playsInline = true;
-  video.style.cssText='width:100%;display:block;max-height:42dvh;object-fit:cover';
+  video.autoplay=true;
   const guide = el('div');
-  guide.style.cssText='position:absolute;inset:30% 4%;border:2px solid #ffd15a;border-radius:8px;box-shadow:0 0 0 100vh #02112499';
+  guide.className='camera-guide';
   preview.append(video,guide);
   preview.hidden = true;
   dialog.insertBefore(preview,photos);
   const live = button('Scan live','',()=>preview.hidden ? startCamera() : stopCamera());
+  const useTitle=button('Use title','',()=>find());
+  useTitle.hidden=true;
   let cameraWorker;
   function stopCamera(){
     generation++;
@@ -105,6 +109,8 @@ function openMediaScanner() {
     video.srcObject=null;
     cameraWorker?.terminate();
     cameraWorker=null;
+    dialog.classList.remove('scanning');
+    useTitle.hidden=true;
     preview.hidden=true;
     live.textContent='Scan live';
     if(dialog.open) message.textContent='Scan stopped. You can edit the title below.';
@@ -123,6 +129,10 @@ function openMediaScanner() {
   async function startCamera(){
     const ticket=++generation;
     const active=()=>ticket===generation && dialog.open;
+    dialog.classList.add('scanning');
+    dialog.scrollTop=0;
+    useTitle.hidden=false;
+    useTitle.disabled=true;
     preview.hidden=false;
     live.textContent='Stop scan';
     results.replaceChildren();
@@ -130,10 +140,13 @@ function openMediaScanner() {
     message.textContent='Allow camera access to scan the title.';
     try {
       const stream=await navigator.mediaDevices.getUserMedia({
-        video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false
+        video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false
       });
       if(!active()){stream.getTracks().forEach(track=>track.stop());return;}
       video.srcObject=stream;
+      stream.getVideoTracks()[0].onended=()=>{
+        if(active()) stopCamera();
+      };
       await video.play();
       if(!active()) return;
       message.textContent='Center the title in the gold frame. Loading text reader…';
@@ -141,28 +154,41 @@ function openMediaScanner() {
       if(!active()){worker.terminate();return;}
       cameraWorker=worker;
       const frame=el('canvas');
-      let previous='';
-      for(let attempt=0;active() && attempt<20;attempt++){
-        await new Promise(resolve=>setTimeout(resolve,450));
+      const ctx=frame.getContext('2d',{alpha:false});
+      const readings=[];
+      const deadline=performance.now()+30000;
+      while(active() && performance.now()<deadline){
+        await new Promise(resolve=>setTimeout(resolve,250));
         if(!active()) return;
+        if(video.readyState<2 || !video.videoWidth || !video.clientWidth) continue;
+        // Map the visible guide back through the centered object-fit crop.
         const scale=Math.max(video.clientWidth/video.videoWidth,video.clientHeight/video.videoHeight);
-        const w=video.clientWidth*0.92/scale,h=video.clientHeight*0.4/scale;
-        if(!w || !h || video.readyState<2) continue;
-        frame.width=1100;
-        frame.height=Math.round(1100*h/w);
-        const ctx=frame.getContext('2d');
-        ctx.filter='grayscale(1) contrast(1.5)';
-        ctx.drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,frame.width,frame.height);
+        const w=guide.clientWidth/scale;
+        const h=guide.clientHeight/scale;
+        if(!w || !h) continue;
+        const width=Math.min(960,Math.round(w));
+        const height=Math.round(width*h/w);
+        if(frame.width!==width || frame.height!==height){
+          frame.width=width;
+          frame.height=height;
+          ctx.filter='grayscale(1) contrast(1.5)';
+        }
+        ctx.drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,width,height);
         const title=await readCoverTitle(worker,frame);
         if(!active()) return;
-        if(title) query.value=title;
-        if(title && title.toLowerCase()===previous){
-          stopCamera();
-          await find();
-          return;
+        const key=ClassicMetadata.normalize(title);
+        if(key.length>=2){
+          query.value=title;
+          useTitle.disabled=false;
+          if(readings.includes(key)){
+            stopCamera();
+            await find();
+            return;
+          }
         }
-        previous=title.toLowerCase();
-        message.textContent=title?'Hold steady to search for “'+title+'”…':'Fit only the title inside the gold frame. Avoid glare.';
+        readings.push(key);
+        if(readings.length>2) readings.shift();
+        message.textContent=query.value?'Hold steady · '+query.value:'Center the title inside the gold frame.';
       }
       if(active()){
         stopCamera();
@@ -180,7 +206,7 @@ function openMediaScanner() {
   function setMode(next) {
     stopCamera();
     mode = next;
-    photos.replaceChildren(mode==='Barcode'?button('Take photo','',()=>pick(true)):live,button('Choose photo','secondary',()=>pick(false)));
+    photos.replaceChildren(mode==='Barcode'?button('Take photo','',()=>pick(true)):live,button('Choose photo','secondary',()=>pick(false)),useTitle);
     tabs.replaceChildren();
     for (const name of ['Cover','Barcode','Batch']) {
       const tab = button(name,name===mode?'':'secondary',()=>setMode(name));
