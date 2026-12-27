@@ -103,12 +103,14 @@ function openMediaScanner() {
   const useTitle=button('Use title','',()=>find());
   useTitle.hidden=true;
   let cameraWorker;
-  function stopCamera(){
+  function stopCamera(keepReader=false){
     generation++;
     video.srcObject?.getTracks().forEach(track=>track.stop());
     video.srcObject=null;
-    cameraWorker?.terminate();
-    cameraWorker=null;
+    if(keepReader!==true){
+      cameraWorker?.terminate();
+      cameraWorker=null;
+    }
     dialog.classList.remove('scanning');
     useTitle.hidden=true;
     preview.hidden=true;
@@ -116,7 +118,7 @@ function openMediaScanner() {
     if(dialog.open) message.textContent='Scan stopped. You can edit the title below.';
   }
   function pauseCamera(){
-    if(document.hidden && !preview.hidden) stopCamera();
+    if(document.hidden && (!preview.hidden || cameraWorker)) stopCamera();
   }
   document.addEventListener('visibilitychange',pauseCamera);
   window.addEventListener('pagehide',stopCamera);
@@ -150,15 +152,16 @@ function openMediaScanner() {
       await video.play();
       if(!active()) return;
       message.textContent='Center the title in the gold frame. Loading text reader…';
-      const worker=await coverReader();
+      const worker=cameraWorker || await coverReader();
       if(!active()){worker.terminate();return;}
       cameraWorker=worker;
       const frame=el('canvas');
       const ctx=frame.getContext('2d',{alpha:false});
       const readings=[];
       const deadline=performance.now()+30000;
+      let nextRead=0;
       while(active() && performance.now()<deadline){
-        await new Promise(resolve=>setTimeout(resolve,250));
+        await new Promise(resolve=>setTimeout(resolve,Math.max(16,nextRead-performance.now())));
         if(!active()) return;
         if(video.readyState<2 || !video.videoWidth || !video.clientWidth) continue;
         // Map the visible guide back through the centered object-fit crop.
@@ -174,6 +177,7 @@ function openMediaScanner() {
           ctx.filter='grayscale(1) contrast(1.5)';
         }
         ctx.drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,width,height);
+        nextRead=performance.now()+160;
         const title=await readCoverTitle(worker,frame);
         if(!active()) return;
         const key=ClassicMetadata.normalize(title);
@@ -181,7 +185,7 @@ function openMediaScanner() {
           query.value=title;
           useTitle.disabled=false;
           if(readings.includes(key)){
-            stopCamera();
+            stopCamera(true);
             await find();
             return;
           }
