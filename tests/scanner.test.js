@@ -72,3 +72,37 @@ test('cover OCR rejects short fragments and disc labels and normalizes hyphenate
  assert.equal(vm.runInContext("coverCorrections('X-MEM')[0]",ctx),'X-MEN');
  assert.equal(vm.runInContext("exactCoverHits([{title:'X-Men'},{title:'X-Men 2'}],'X MEN').length",ctx),1);
 });
+
+test('visual recognition opens one confirmed match without OCR or barcode and learns after saving',async()=>{
+ const V=require('../scanner-visual.js');
+ const body=new Node('body'),state={starts:0,stops:0,saves:0,queries:0},stored={};
+ const pixels=new Uint8ClampedArray(8*12*4);
+ for(let i=0;i<96;i++)pixels.set(i%8<4?[240,180,20,255]:[15,50,190,255],i*4);
+ const el=(...a)=>{const node=new Node(...a);if(a[0]==='canvas')node.getContext=()=>({drawImage(){},getImageData:()=>({data:pixels.slice()}),putImageData(){}});return node;};
+ const button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
+ const document={body,createElement:el,getElementById:id=>body.all.find(n=>n.id===id),addEventListener(){},removeEventListener(){}};
+ const track={stop(){state.stops++;}},stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
+ let data={items:[{id:'old',type:'movie',title:'Artwork Fixture'}],channels:[],collectionChildren:[],movieDetails:{old:{tmdbId:42,year:'2020',poster:'/cover.jpg'}}};
+ const window={addEventListener(){},removeEventListener(){},
+   TVLandVisual:{...V,loadImage:async()=>({width:400,height:600})},localStorage:{getItem:k=>stored[k]||null,setItem:(k,v)=>stored[k]=v},
+   BarcodeDetector:class{async detect(){return [];}},
+   Tesseract:{createWorker:async()=>({setParameters:async()=>{},terminate:async()=>{},recognize:async()=>({data:{lines:[]}})})}};
+ const ctx={window,document,el,button,setTimeout,confirm:()=>true,
+   navigator:{mediaDevices:{getUserMedia:async()=>{state.starts++;return stream;}}},
+   channelSelector:()=>({wrap:el('div'),select:el('select')}),
+   readableCollectionForDiscovery:()=>data,discoveryDuplicate:()=>true,existingTitle:()=>data.items[0],
+   persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},
+   ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>{state.queries++;return [];}}};
+ vm.runInNewContext(source+'\nopenMediaScanner();',ctx);
+ const dialog=document.getElementById('mediaScan'),get=text=>dialog.all.find(n=>n.textContent===text);
+ try{
+   await until(()=>get('Artwork match — confirm the title.'));
+   assert.equal(state.queries,0);assert.equal(state.saves,0);
+   const result=dialog.all.find(n=>n.tag==='button'&&n.children.some(c=>c.textContent.startsWith('Artwork Fixture')));
+   assert.ok(result);result.onclick();
+   assert.equal(JSON.parse(stored['tv-land-visual-v1']).learned.length,0);
+   get('Review (1)').onclick();await get('Confirm selections').onclick();
+   assert.equal(state.saves,1);assert.equal(state.starts,1);assert.equal(state.stops,1);
+   assert.equal(JSON.parse(stored['tv-land-visual-v1']).learned[0].hit.id,42);
+ }finally{if(dialog.open)dialog.close();}
+});
