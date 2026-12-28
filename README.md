@@ -213,3 +213,24 @@ Live results depend on the external service and can change over time.
 
 No merge or deployment is part of these tests.
 
+
+### Local visual cover scanner
+The unified camera now compares compact artwork fingerprints against cached and
+available TMDB posters for verified collection records and title-search
+candidates. It supports multiple artwork references per title, recognizes
+already learned covers without another title lookup, and refuses low-contrast or
+ambiguous visual matches. Confirmation is always required. The scanner stores
+only compact numerical signatures from confirmed single-title scans on this
+device, not photos, and no new API key is used. Point at a cover before opening
+manual Search to teach an initially unrecognized edition on confirmation.
+
+The current metadata Worker does not expose TMDB's alternate-image routes
+(`/movie/images` and `/movie/36657/images` returned 404; adding
+`append_to_response=images` to details did not return images). This version
+uses all available poster variants already in the returned/saved metadata,
+including season art when present, and learns variants from confirmed scans.
+It cannot exhaustively index all worldwide DVD/Blu-ray releases. UPCitemdb's
+free API did not permit browser requests from the GitHub Pages origin, so
+known-barcode detection and the existing manual unknown-barcode fallback remain.
+The 1–3 second goal is not a measured mobile-device result; initial poster
+downloads, unrecognized art, lighting and OCR initialization can take longer.

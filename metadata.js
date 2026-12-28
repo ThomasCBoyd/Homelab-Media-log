@@ -76,7 +76,8 @@
         output.push({id, kind, title: String(title), year: releaseYear,
           category: (kind === 'show' ? 'TV series' : 'Movie') + (releaseYear ? ' · ' + releaseYear : ''),
           overview: meta.description,
-          poster: meta.poster, originalTitle: record.original_title || record.original_name || ''});
+          poster: meta.poster, originalTitle: record.original_title || record.original_name || '',
+          ...(Array.isArray(record.images?.posters)?{posters:record.images.posters}:Array.isArray(record.posters)?{posters:record.posters}:{})});
       }
     }
     return output;
