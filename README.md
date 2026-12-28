@@ -213,3 +213,21 @@ Live results depend on the external service and can change over time.
 
 No merge or deployment is part of these tests.
 
+
+## Cloud cover recognition setup
+
+The scanner uses Google's Gemma 4 vision model through a same-origin Cloudflare Pages Function. The live camera takes a cropped JPEG only when a cover has held steady; barcode reading stays local. Recognition results are checked against TMDB and must be selected before saving. No cover images or AI outputs are stored by the function.
+
+One-time setup (Cloudflare Pages hosting):
+
+1. Use a Cloudflare **Workers Free** plan (Workers AI has a free daily allowance; the free plan stops on exhaustion). Do not upgrade or enable paid inference solely for this feature.
+2. In the TV Land Pages project's production settings, add a Workers AI binding named `AI`.
+3. Add a production **secret** named `SCAN_ACCESS_KEY` with a unique, randomly generated password of at least 24 characters. Do not commit this key or use your Cloudflare API token.
+4. Deploy the repository. Its root `functions/api/scan-cover.js` is the protected endpoint. Check `/api/scan-cover` returns `{"ready":true,"authorized":false}` with no key.
+5. In TV Land, open the camera and tap **Connect AI**. Enter the same private scanner key; it is saved on that device. The camera will then recognize covers automatically. If the AI limit is reached, use barcode or manual search until the free allowance resets.
+
+The endpoint requires the secret and same-origin requests, bounds upload size and model output, and does not expose Cloudflare API credentials. For a paid Cloudflare account, confirm billing limits before enabling the feature; the free daily allowance alone does not guarantee zero bills on paid plans.
+
+Documentation: https://developers.cloudflare.com/pages/functions/bindings/#workers-ai and https://developers.cloudflare.com/workers-ai/platform/pricing/
+
+Tests: `node --test tests/*.test.js tests/*.test.cjs`. These use mocked vision responses; real model inference and camera responsiveness require a configured Cloudflare deployment.
