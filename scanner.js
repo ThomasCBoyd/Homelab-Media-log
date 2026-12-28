@@ -18,16 +18,68 @@ async function coverReader(){
   return worker;
 }
 
-async function readCoverTitle(worker,canvas){
+// Reject retail labels, disc specs and short OCR fragments before any live lookup.
+function cleanCoverText(text){
+  return String(text||'').normalize('NFKC')
+    .replace(/\b(blu[- ]?ray|ultra hd|dvd(?: video)?|digital(?: code| copy)?|4k|complete series|season \d+|\d+[- ]film collection|widescreen|fullscreen|special edition|collector'?s edition|rated [a-z]+)\b/gi,' ')
+    .replace(/\$\s*\d+(?:[.,]\d+)?/g,' ')
+    .replace(/[^\p{L}\p{N}’'&: -]/gu,' ').replace(/\s+/g,' ').trim()
+    .replace(/^-+|-+$/g,'').replace(/\s*-\s*/g,'-').trim();
+}
+function coverKey(title){return ClassicMetadata.normalize(title).replace(/\s/g,'');}
+function plausibleCoverTitle(text,confidence){
+  const letters=(text.match(/\p{L}/gu)||[]).length, digits=(text.match(/\p{N}/gu)||[]).length;
+  if(!Number.isFinite(confidence)||confidence<52||letters<2||text.length>100)return false;
+  if(letters<3)return digits===0&&confidence>=90&&/^\p{L}{2}$/u.test(text);
+  return digits<=letters && !/^(?:disc|video|movie|collection|edition|the|and|with|from|new|used|price|scan|media)$/i.test(text);
+}
+function coverCandidates(data){
+  const rows=(Array.isArray(data?.lines)?data.lines:[]).map(line=>{
+    const text=cleanCoverText(line.text),box=line.bbox||{};
+    return {text,confidence:Number(line.confidence),height:Math.max(1,(box.y1||0)-(box.y0||0)),y:box.y0||0,end:box.y1||0};
+  }).filter(r=>plausibleCoverTitle(r.text,r.confidence)).sort((a,b)=>a.y-b.y);
+  const tallest=Math.max(1,...rows.map(r=>r.height)),out=new Map();
+  function add(text,confidence,height){
+    if(!plausibleCoverTitle(text,confidence))return;
+    const key=coverKey(text),score=confidence+35*Math.min(1,height/tallest);
+    if(key&&(!out.has(key)||out.get(key).score<score))out.set(key,{text,key,confidence,score});
+  }
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i];add(row.text,row.confidence,row.height);
+    let text=row.text,confidence=row.confidence,prior=row;
+    for(let j=i+1;j<Math.min(i+3,rows.length);j++){
+      const next=rows[j];
+      if(next.y-prior.end>Math.max(row.height,next.height)*1.2||next.height<row.height*.48||next.height>row.height*2.1)break;
+      text+=' '+next.text;confidence=Math.min(confidence,next.confidence);prior=next;
+      add(text,confidence,Math.max(row.height,next.height));
+    }
+  }
+  // Some OCR builds return only plain text rather than line geometry.
+  if(!rows.length&&!data?.lines?.length){
+    for(const line of String(data?.text||'').split('\n'))add(cleanCoverText(line),Number(data?.confidence),1);
+  }
+  return [...out.values()].sort((a,b)=>b.score-a.score).slice(0,5);
+}
+async function readCoverCandidates(worker,canvas,mode='11'){
+  await worker.setParameters({tessedit_pageseg_mode:mode});
   const {data}=await worker.recognize(canvas);
-  const lines=data.lines.map(line=>({
-    text:line.text.replace(/\b(blu[- ]?ray|ultra hd|dvd|digital code|4k|complete series|season \d+|\d+[- ]film collection)\b/gi,' ')
-      .replace(/[^\p{L}\p{N}’'&: -]/gu,' ').replace(/\s+/g,' ').trim(),
-    height:line.bbox.y1-line.bbox.y0,
-    confidence:line.confidence
-  })).filter(line=>line.confidence>=40 && line.text.length>=2);
-  const tallest=Math.max(...lines.map(line=>line.height));
-  return lines.filter(line=>line.height>=tallest*0.6).slice(0,3).map(line=>line.text).join(' ');
+  return coverCandidates(data);
+}
+async function readCoverTitle(worker,canvas){return (await readCoverCandidates(worker,canvas))[0]?.text||'';}
+// A small bounded set of common OCR letter confusions, not a movie-specific list.
+function coverCorrections(title){
+  if(coverKey(title).length<4)return [];
+  const swaps={m:'n',n:'m',i:'l',l:'i',o:'0',s:'5',v:'y'};
+  const output=[];
+  for(let i=title.length-1;i>=0&&output.length<3;i--){
+    const ch=title[i],replacement=swaps[ch.toLowerCase()];
+    if(replacement)output.push(title.slice(0,i)+(ch===ch.toUpperCase()?replacement.toUpperCase():replacement)+title.slice(i+1));
+  }
+  return output;
+}
+function exactCoverHits(hits,title){
+  const key=coverKey(title);
+  return hits.filter(hit=>[hit.title,hit.originalTitle].some(name=>name&&coverKey(name)===key));
 }
 
 // One stream for barcodes and text. Run native detection when available;
@@ -70,7 +122,8 @@ function openMediaScanner() {
   const dialog=el('dialog','scanner-live'); dialog.id='mediaScan';
   dialog.setAttribute('aria-label','Media scanner');
   const queue=[];
-  let code='',generation=0,lookup=0,panelMode='',lastKey='',lastCode='',stable='',streak=0,multiple=false;
+  let code='',generation=0,lookup=0,panelMode='',lastKey='',lastCode='',multiple=false;
+  let evidence=[],attempted=new Map(),autoPending=false,autoTicket=0;
   let cameraWorker,cameraStream,scanEpoch=0;
   const heading=el('div','scanner-header');
   const close=button('Close','secondary',()=>{if(!queue.length||confirm('Discard unsaved scans?'))dialog.close();});
@@ -123,7 +176,7 @@ function openMediaScanner() {
     next.textContent=reviewing?'Keep scanning':'Scan next';
     if(mode)panel.scrollTop=0;
   }
-  function resetReadings(){stable='';streak=0;scanEpoch++;}
+  function resetReadings(){evidence=[];attempted.clear();autoPending=false;autoTicket++;scanEpoch++;}
   function resume(){
     lookup++;resetReadings();code='';clearCode.hidden=true;query.value='';results.replaceChildren();
     multi.hidden=true;multiple=false;multi.textContent='Select multiple';multi.setAttribute('aria-pressed','false');
@@ -150,14 +203,25 @@ function openMediaScanner() {
   };
   function frameReader(){
     const canvas=el('canvas'),ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
-    return (limit,filter='none')=>{
+    return (limit,filter='none',region={})=>{
       if(video.readyState<2||!video.videoWidth||!video.clientWidth||!guide.clientWidth) return null;
       const scale=Math.max(video.clientWidth/video.videoWidth,video.clientHeight/video.videoHeight);
-      const w=guide.clientWidth/scale,h=guide.clientHeight/scale;
-      const width=Math.min(limit,Math.round(w)),height=Math.round(width*h/w);
+      const baseW=guide.clientWidth/scale,baseH=guide.clientHeight/scale;
+      const pad=region.pad||0,w=Math.min(video.videoWidth,baseW*(1+pad*2)),fullH=Math.min(video.videoHeight,baseH*(1+pad*2));
+      const h=fullH*(region.height||1),cy=(video.videoHeight-fullH)/2+fullH*(region.top||0);
+      const width=Math.min(limit,Math.max(Math.round(w),region.minWidth||0)),height=Math.round(width*h/w);
       if(!width||!height)return null;
       if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-      ctx.filter=filter;ctx.drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,width,height);
+      ctx.filter=filter;ctx.drawImage(video,(video.videoWidth-w)/2,cy,w,h,0,0,width,height);
+      // Light lettering on dark artwork (a common DVD logo treatment).
+      if(region.threshold&&ctx.getImageData){
+        const image=ctx.getImageData(0,0,width,height),pixels=image.data;
+        for(let i=0;i<pixels.length;i+=4){
+          const luminance=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];
+          pixels[i]=pixels[i+1]=pixels[i+2]=luminance>=region.threshold?0:255;
+        }
+        ctx.putImageData(image,0,0);
+      }
       return canvas;
     };
   }
@@ -166,7 +230,7 @@ function openMediaScanner() {
     const ticket=++generation,active=()=>ticket===generation&&dialog.open;
     cameraStart.hidden=true;message.textContent='Opening camera…';
     try{
-      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},audio:false});
       if(!active()){stream.getTracks().forEach(t=>t.stop());return;}
       cameraStream=stream;video.srcObject=stream;
       stream.getVideoTracks()[0].onended=()=>{if(active()){stopCamera();message.textContent='Camera ended. Tap Enable camera to continue.';}};
@@ -188,20 +252,34 @@ function openMediaScanner() {
       coverReader().then(async worker=>{
         if(!active()){await worker.terminate();return;}
         cameraWorker=worker;
+        // Cycle over the padded cover and title bands. Raw/gray variants help stylized
+        // logos; a single erroneous reading cannot interrupt the live view.
+        const passes=[
+          ['none',{pad:.14,minWidth:1050},'11'],
+          ['grayscale(1)',{pad:.14,top:0,height:.48,minWidth:1100},'11'],
+          ['none',{pad:.14,top:.14,height:.18,minWidth:1050,threshold:140},'7'],
+          ['none',{pad:.14,top:.07,height:.29,minWidth:1050},'7'],
+          ['grayscale(1) contrast(1.15)',{pad:.14,top:.28,height:.48,minWidth:1050},'11'],
+          ['grayscale(1)',{pad:.14,top:.59,height:.41,minWidth:1050},'11'],
+          ['none',{pad:.14,minWidth:1050},'11']
+        ];
+        let pass=0;
         while(active()){
-          await tick(280);if(!active()||panelMode)continue;
-          const canvas=coverFrame(960,'grayscale(1) contrast(1.35)'),epoch=scanEpoch;
+          await tick(180);if(!active()||panelMode)continue;
+          const [filter,region,mode]=passes[pass++%passes.length];
+          const canvas=coverFrame(1500,filter,region),epoch=scanEpoch;
           if(!canvas)continue;
-          const title=await readCoverTitle(worker,canvas);
+          let candidates;
+          try{candidates=await readCoverCandidates(worker,canvas,mode);}catch{continue;}
           if(!active()||epoch!==scanEpoch||panelMode)continue;
-          const key=ClassicMetadata.normalize(title);
-          if(key.length<2){stable='';streak=0;continue;}
-          streak=key===stable?streak+1:1;stable=key;
-          if(key===lastKey){
-            if(!code)message.textContent='Move to the next case.';
-            continue;
-          }
-          if(streak>=2){lastKey=key;await find(title);}
+          evidence.push(candidates);if(evidence.length>8)evidence.shift();
+          if(autoPending)continue;
+          const eligible=candidates.map(candidate=>{
+            const same=evidence.flat().filter(x=>x.key===candidate.key);
+            return {...candidate,count:same.length,best:Math.max(...same.map(x=>x.confidence))};
+          }).filter(c=>c.count>=2&&c.best>=65&&c.key!==lastKey&&(!attempted.has(c.key)||Date.now()-attempted.get(c.key)>15000))
+            .sort((a,b)=>b.count-a.count||b.score-a.score);
+          if(eligible.length)autoFind(eligible[0]);
         }
       }).catch(()=>{if(active()&&!panelMode)message.textContent='Barcode scanning is available. Use Search if cover reading is unavailable.';});
     }catch{
@@ -212,7 +290,7 @@ function openMediaScanner() {
   function handleCode(value){
     lastCode=value;code=value;clearCode.hidden=false;resetReadings();
     const known=readableCollectionForDiscovery()?.scanCodes?.[value];
-    if(known){lastKey=ClassicMetadata.normalize(known);find(known);return;}
+    if(known){lastKey=coverKey(known);find(known);return;}
     message.textContent='Barcode '+value+' read. Turn the same case to its cover.';
   }
   function pick(){
@@ -243,20 +321,49 @@ function openMediaScanner() {
   }
   query.oninput=()=>{lookup++;results.replaceChildren();};
   query.onkeydown=event=>{if(event.key==='Enter')find(query.value);};
-  async function find(value){
+  async function autoFind(candidate){
+    const epoch=scanEpoch,ticket=++autoTicket;
+    autoPending=true;attempted.set(candidate.key,Date.now());
+    message.textContent='Checking recognized title…';
+    try{
+      const hits=await ClassicMetadata.discover(candidate.text);
+      if(ticket!==autoTicket||epoch!==scanEpoch||!dialog.open||panelMode)return;
+      let exact=exactCoverHits(hits,candidate.text),term=candidate.text,corrected=false;
+      // Only try a bounded correction when a repeated reading has no exact title.
+      // A corrected result is visibly labeled and still requires user selection.
+      if(!exact.length&&candidate.best>=65){
+        for(const variant of coverCorrections(candidate.text)){
+          if(ticket!==autoTicket||epoch!==scanEpoch||!dialog.open||panelMode)return;
+          if(attempted.has(coverKey(variant)))continue;
+          attempted.set(coverKey(variant),Date.now());
+          exact=exactCoverHits(await ClassicMetadata.discover(variant),variant);
+          if(exact.length){term=variant;corrected=true;break;}
+        }
+      }
+      if(ticket!==autoTicket||epoch!==scanEpoch||!dialog.open||panelMode)return;
+      if(exact.length){
+        const unqueued=exact.filter(hit=>!queue.some(x=>x.id===hit.id&&x.kind===hit.kind));
+        if(!unqueued.length){lastKey=candidate.key;message.textContent='Already queued. Move to the next case.';return;}
+        lastKey=coverKey(term);await find(term,unqueued,corrected);
+      }
+      else message.textContent=code?'Turn the same case to its cover.':'Still reading — hold the cover steady.';
+    }catch{if(ticket===autoTicket&&!panelMode)message.textContent='Still reading — try holding the cover steady.';}
+    finally{if(ticket===autoTicket)autoPending=false;}
+  }
+  async function find(value,verifiedHits,corrected=false){
     const term=value.trim();if(term.length<2)return;
     resetReadings();const ticket=++lookup;
     updatePanel('matches');query.value=term;results.replaceChildren();multi.hidden=true;
     message.textContent='Searching TMDB…';
     try{
-      const hits=await ClassicMetadata.discover(term);
+      const hits=verifiedHits||await ClassicMetadata.discover(term);
       if(ticket!==lookup||!dialog.open)return;
-      message.textContent=hits.length?(code?'Confirm the cover matches barcode '+code+'.':'Select the matching title.'):'No matches. Edit the title or scan next.';
+      message.textContent=hits.length?(code?'Confirm the cover matches barcode '+code+'.':corrected?'Possible title match — check the cover.':'Select the matching title.'):'No matches. Edit the title or scan next.';
       multi.hidden=hits.length<2;
       for(const hit of hits){
         const row=button('','secondary result',()=>{
           if(queue.some(x=>x.id===hit.id&&x.kind===hit.kind))return;
-          queue.push({...hit,code});code='';clearCode.hidden=true;lastKey=ClassicMetadata.normalize(term);
+          queue.push({...hit,code});code='';clearCode.hidden=true;lastKey=coverKey(term);
           draw();row.disabled=true;
           if(!multiple){resume();message.textContent='Queued '+hit.title+'. Scan the next case.';}
           else message.textContent='Queued '+hit.title+'. Select more or scan next.';
