@@ -20,7 +20,7 @@ class Node {
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn){for(let i=0;i<130;i++){const v=fn();if(v)return v;await wait(25);}throw Error('Timed out waiting for scanner state');}
 test('single camera automatically identifies a saved barcode and then a cover and reviews before saving',async()=>{
-  const body=new Node('body'), state={code:'012345678905',title:'',starts:0,stops:0,saves:0};
+  const body=new Node('body'), state={code:'012345678905',title:'',starts:0,stops:0,saves:0,queries:[]};
   let data={items:[],channels:[],scanCodes:{'012345678905':'Known Movie'},extra:{keep:true}};
   const el=(...a)=>new Node(...a), button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
   const document={body,createElement:el,getElementById:id=>body.all.find(n=>n.id===id),addEventListener(){},removeEventListener(){}};
@@ -34,7 +34,7 @@ test('single camera automatically identifies a saved barcode and then a cover an
     readableCollectionForDiscovery:()=>data,discoveryDuplicate:()=>false,existingTitle:()=>null,
     appendDiscovery:(next,hit)=>{next.items.push(hit);return hit.id;},
     persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},
-    ClassicMetadata:{normalize:s=>s.toLowerCase(),discover:async title=>[{id:title==='Known Movie'?1:2,title,kind:'movie',category:'Movie'}],request:async(_,args)=>({id:args.id})}
+    ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async title=>{state.queries.push(title);return [{id:title==='Known Movie'?1:2,title:title==='X-MEM'?'Unrelated Movie':title,kind:'movie',category:'Movie'}];},request:async(_,args)=>({id:args.id})}
   };
   vm.runInNewContext(source+'\nopenMediaScanner();',context);
   const dialog=document.getElementById('mediaScan');
@@ -47,12 +47,28 @@ test('single camera automatically identifies a saved barcode and then a cover an
     assert.ok(get('Review (1)'));
     state.code='098765432109';
     await until(()=>dialog.all.some(n=>n.textContent.includes('Barcode 098765432109 read')));
-    state.code='';state.title='Second Movie';
-    (await until(()=>hit('Second Movie'))).onclick();
+    state.code='';state.title='V4';
+    await wait(700);assert.equal(state.queries.includes('V4'),false);
+    state.title='X-MEM';
+    (await until(()=>hit('X-MEN'))).onclick();
+    assert.equal(hit('Unrelated Movie'),undefined);
     get('Review (2)').onclick();
     assert.equal(state.starts,1);assert.equal(state.stops,0);assert.equal(state.saves,0);
     await get('Confirm selections').onclick();
     assert.equal(state.saves,1);assert.equal(state.stops,1);assert.equal(data.items.length,2);
-    assert.equal(data.scanCodes['098765432109'],'Second Movie');assert.equal(data.extra.keep,true);
+    assert.equal(data.scanCodes['098765432109'],'X-MEN');assert.equal(data.extra.keep,true);
   }finally{if(dialog.open)dialog.close();}
+});
+
+test('cover OCR rejects short fragments and disc labels and normalizes hyphenated titles',()=>{
+ const ctx=vm.createContext({ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}});
+ vm.runInContext(source,ctx);
+ const line=(text,confidence,height=60,y=0)=>({text,confidence,bbox:{y0:y,y1:y+height}});
+ ctx.fixture={lines:[line('V4',99,110),line('DVD VIDEO',99,100),line('X- Men',85,55),line('$2.99',90,40)]};
+ const candidates=vm.runInContext('coverCandidates(fixture)',ctx);
+ assert.equal(candidates.length,1);
+ assert.equal(candidates[0].text,'X-Men');
+ assert.equal(candidates[0].key,'xmen');
+ assert.equal(vm.runInContext("coverCorrections('X-MEM')[0]",ctx),'X-MEN');
+ assert.equal(vm.runInContext("exactCoverHits([{title:'X-Men'},{title:'X-Men 2'}],'X MEN').length",ctx),1);
 });
