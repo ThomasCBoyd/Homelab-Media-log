@@ -156,3 +156,35 @@ test('AI title verification accepts omitted articles but never unrelated fragmen
  ctx.match={title:'RING',year:null,kind:'unknown'};
  assert.equal(vm.runInContext('verifiedVisionHits(hits,match).length',ctx),0);
 });
+
+ test('fast local title requires exact kind and year, but a known UPC can use unique exact title',()=>{
+ const ctx=vm.createContext({ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}});vm.runInContext(source,ctx);
+ ctx.hits=[{id:1,title:'The Thing',year:'1982',kind:'movie'},{id:2,title:'The Thing',year:'2011',kind:'movie'}];
+ ctx.match={title:'The Thing',year:1982,kind:'movie'};
+ assert.equal(vm.runInContext('localScannerHit(hits,match)[0].id',ctx),1);
+ ctx.match.year=1983;assert.equal(vm.runInContext('localScannerHit(hits,match).length',ctx),0);
+ ctx.match.year=null;assert.equal(vm.runInContext('localScannerHit(hits,match,true).length',ctx),0);
+ assert.equal(vm.runInContext("barcodeTitle({title:'The Lord of the Rings (Widescreen Edition) DVD',category:'Movies'})",ctx),'The Lord of the Rings');
+ assert.equal(vm.runInContext("barcodeTitle({title:'Ring light',category:'Electronics'})",ctx),'');
+});
+
+test('unknown barcode lookup verifies full product title without waiting for an AI upload',async()=>{
+ const body=new Node('body'),state={uploads:0,lookups:0,searches:0};
+ const el=(...a)=>{const n=new Node(...a);if(a[0]==='canvas')n.getContext=()=>({drawImage(){},getImageData:()=>({data:new Uint8ClampedArray(16*24*4)})});return n;},button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
+ const document={body,createElement:el,getElementById:id=>body.all.find(n=>n.id===id),addEventListener(){},removeEventListener(){}};
+ const track={stop(){}},stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
+ const title='The Lord of the Rings: The Fellowship of the Ring';
+ const key='fake-private-test-key-only-12345';
+ const window={addEventListener(){},removeEventListener(){},localStorage:{getItem:()=>key},
+ BarcodeDetector:class{async detect(){return [{rawValue:'794043554223'}];}},
+ fetch:async(url,opts)=>{
+  if(opts.method==='POST'){state.uploads++;throw Error('not needed');}
+  if(url.includes('?upc=')){state.lookups++;return {ok:true,json:async()=>({items:[{title:title+' (Widescreen Edition) DVD',category:'Movies'}]})};}
+  return {ok:true,json:async()=>({ready:true,authorized:true})};
+ }};
+ const context={window,document,el,button,setTimeout,clearTimeout,AbortController,confirm:()=>true,navigator:{mediaDevices:{getUserMedia:async()=>stream}},channelSelector:()=>({wrap:el('div'),select:el('select')}),readableCollectionForDiscovery:()=>({items:[],channels:[]}),ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async q=>{state.searches++;assert.equal(q,title);return [{id:1,title,kind:'movie',year:'2001',category:'Movie'}];}}};
+ vm.runInNewContext(source+'\nopenMediaScanner();',context);
+ const dlg=document.getElementById('mediaScan');
+ try{await until(()=>dlg.all.some(n=>n.textContent==='Barcode match — confirm the title.'));assert.equal(state.lookups,1);assert.equal(state.searches,1);assert.equal(state.uploads,0);}
+ finally{dlg.close();}
+});
