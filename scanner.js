@@ -144,22 +144,28 @@ function visionJPEG(canvas){
     if(!blob||blob.size>400000)reject(Error('Image too large'));else resolve(blob);
   },'image/jpeg',.68));
 }
-async function recognizeVision(canvas,key,signal,strong=false){
-  const blob=await visionJPEG(canvas);
+async function recognizeVisionBlob(blob,key,signal,strong=false){
   const response=await window.fetch(strong?VISION_ENDPOINT+'?retry=1':VISION_ENDPOINT,{method:'POST',headers:{'Content-Type':'image/jpeg',Authorization:'Bearer '+key},body:blob,signal,cache:'no-store'});
   if(!response.ok){const e=Error('AI unavailable');e.status=response.status;throw e;}
   const match=(await response.json()).match;
   return match&&typeof match.title==='string'&&match.title.trim().length>=2?match:null;
 }
 function verifiedVisionHits(hits,match){
-  const exact=exactCoverHits(hits,match.title);
+  // DVD titles often omit articles; compare full normalized titles rather than fragments.
+  const articleKey=title=>coverKey(ClassicMetadata.normalize(title).replace(/\b(?:the|a|an)\b/g,' '));
+  const key=articleKey(match.title);
+  const exact=hits.filter(h=>[h.title,h.originalTitle].some(name=>name&&(coverKey(name)===coverKey(match.title)||(key.length>=8&&articleKey(name)===key))));
   const matches=exact.filter(h=>match.kind==='unknown'||!match.kind||h.kind===match.kind);
   const byYear=matches.filter(h=>Number(h.year)===Number(match.year));
   if(match.year){
     if(byYear.length)return byYear;
-    return matches.filter(h=>h.year&&Math.abs(Number(h.year)-Number(match.year))<=1);
+    const near=matches.filter(h=>h.year&&Math.abs(Number(h.year)-Number(match.year))<=1);
+    if(near.length)return near;
+    // DVD artwork may show an edition year, not the original release.
+    // Only offer a unique exact full title, and never save it automatically.
+    if(matches.length===1&&key.length>=8)return matches;
+    return [];
   }
-  // Short title fragments cannot become guesses without a release year.
   if(/^\p{L}{1,4}$/u.test(match.title.trim()))return [];
   return matches;
 }
@@ -261,6 +267,32 @@ function openMediaScanner() {
     try{window.localStorage.setItem(VISION_KEY,visionKey);}catch{}
     resetReadings();message.textContent='Connecting AI…';await checkVision();
     if(dialog.open&&!panelMode&&visionReady)message.textContent='AI connected. Point at a cover or barcode.';
+  }
+  // One captured image, at most two AI attempts: fast first, deeper only if needed.
+  // This avoids repeated uploads while the same physical case stays in the frame.
+  async function verifyCover(blob,current,strongFirst=false){
+    let lastError=null;
+    for(const strong of strongFirst?[true]:[false,true]){
+      if(!current())return {stale:true};
+      const controller=new AbortController();visionController=controller;
+      const timeout=setTimeout(()=>controller.abort(),strong?11000:4500);
+      message.textContent=strong?'Checking cover in more detail…':'Recognizing cover…';
+      try{
+        const match=await recognizeVisionBlob(blob,visionKey,controller.signal,strong);
+        if(!current())return {stale:true};
+        if(!match)continue;
+        message.textContent='Checking title in TMDB…';
+        const hits=verifiedVisionHits(await ClassicMetadata.discover(match.title),match);
+        if(!current())return {stale:true};
+        if(hits.length)return {match,hits};
+      }catch(error){
+        if(!current())return {stale:true};
+        if([401,403,429,503].includes(error.status))throw error;
+        lastError=error;
+      }finally{clearTimeout(timeout);if(visionController===controller)visionController=null;}
+    }
+    if(lastError)throw lastError;
+    return {hits:[]};
   }
   function resume(){
     lookup++;resetReadings();manualVisual=[];code='';clearCode.hidden=true;query.value='';results.replaceChildren();
@@ -366,31 +398,28 @@ function openMediaScanner() {
           priorVision=fp;
           if(!stable||fp.contrast<13||visionDistance(fp,lastVision)<13)continue;
           const epoch=scanEpoch,frames=currentVisual;lastVision=fp;retryAI.hidden=true;
-          const controller=new AbortController();visionController=controller;
           const strong=retryStrong;retryStrong=false;
-          const timeout=setTimeout(()=>controller.abort(),strong?12000:7000);
-          message.textContent='Recognizing cover…';
-          try{
-            const match=await recognizeVision(canvas,visionKey,controller.signal,strong);
-            if(!active()||epoch!==scanEpoch||panelMode)continue;
+          const valid=()=>active()&&epoch===scanEpoch&&!panelMode;
+          const current=()=>{
+            if(!valid())return false;
             const fresh=aiFrame(640,'none',{pad:.08});
-            if(!fresh||visionDistance(fp,visionFingerprint(fresh,sample))>32){lastVision=null;continue;}
-            if(!match){message.textContent='Cover unclear. Try again for a deeper scan.';retryAI.hidden=false;continue;}
-            message.textContent='Checking title in TMDB…';
-            const hits=verifiedVisionHits(await ClassicMetadata.discover(match.title),match);
-            if(!active()||epoch!==scanEpoch||panelMode)continue;
-            const now=aiFrame(640,'none',{pad:.08});
-            if(!now||visionDistance(fp,visionFingerprint(now,sample))>32){lastVision=null;continue;}
-            if(!hits.length){message.textContent='No verified title. Retry for a deeper scan or Search.';retryAI.hidden=false;continue;}
-            const unqueued=hits.filter(h=>!queue.some(x=>x.id===h.id&&x.kind===h.kind));
+            return Boolean(fresh&&visionDistance(fp,visionFingerprint(fresh,sample))<=32);
+          };
+          try{
+            const blob=await visionJPEG(canvas);
+            const result=await verifyCover(blob,current,strong);
+            if(!valid())continue;
+            if(result.stale){lastVision=null;continue;}
+            if(!result.hits.length){message.textContent='No verified match. Try a different angle or Search.';retryAI.hidden=false;continue;}
+            const unqueued=result.hits.filter(h=>!queue.some(x=>x.id===h.id&&x.kind===h.kind));
             if(!unqueued.length){message.textContent='Already queued. Move to the next case.';continue;}
-            lastKey=coverKey(match.title);await find(match.title,unqueued,false,frames,'ai');
+            lastKey=coverKey(result.match.title);await find(result.match.title,unqueued,false,frames,'ai');
           }catch(error){
-            if(!active()||epoch!==scanEpoch||panelMode)continue;
+            if(!valid())continue;
             if([401,403,429,503].includes(error.status)){visionBlocked=true;visionReady=false;connectAI.hidden=false;}
-            message.textContent=error.status===429?'AI limit reached. Barcode and local reading remain available.':'AI unavailable. Retry or use Search.';
+            message.textContent=error.status===429?'AI limit reached. Barcode and local reading remain available.':'AI unavailable. Try Search or another angle.';
             retryAI.hidden=!visionReady;
-          }finally{clearTimeout(timeout);if(visionController===controller)visionController=null;}
+          }
         }
       })().catch(()=>{if(active()){visionReady=false;connectAI.hidden=false;}});
       (async()=>{
@@ -466,18 +495,10 @@ function openMediaScanner() {
           const aiCanvas=el('canvas'),factor=Math.min(1,800/Math.max(canvas.width,canvas.height));
           aiCanvas.width=Math.round(canvas.width*factor);aiCanvas.height=Math.round(canvas.height*factor);
           aiCanvas.getContext('2d').drawImage(canvas,0,0,aiCanvas.width,aiCanvas.height);
-          const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),9000);
-          visionController=controller;
-          try{
-            const match=await recognizeVision(aiCanvas,visionKey,controller.signal);
-            if(ticket!==lookup||!dialog.open)return;
-            if(match){
-              const hits=verifiedVisionHits(await ClassicMetadata.discover(match.title),match);
-              if(ticket!==lookup||!dialog.open)return;
-              if(hits.length){await find(match.title,hits,false,frames,'ai');return;}
-            }
-            message.textContent='No verified AI match. Try a clearer photo or Search.';return;
-          }finally{clearTimeout(timeout);if(visionController===controller)visionController=null;}
+          const result=await verifyCover(await visionJPEG(aiCanvas),()=>ticket===lookup&&dialog.open);
+          if(ticket!==lookup||!dialog.open||result.stale)return;
+          if(result.hits.length){await find(result.match.title,result.hits,false,frames,'ai');return;}
+          message.textContent='No verified AI match. Try a clearer photo or Search.';return;
         }
         const worker=await coverReader();
         try{const title=await readCoverTitle(worker,canvas);if(ticket===lookup&&dialog.open&&title)await find(title,undefined,false,frames);}
