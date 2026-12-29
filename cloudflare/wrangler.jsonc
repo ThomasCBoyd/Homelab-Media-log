@@ -1,0 +1,13 @@
+{
+  "name": "tvlandscanner",
+  "main": "tvlandscanner.js",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": true,
+  "keep_vars": true,
+  "ai": {
+    "binding": "AI"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
