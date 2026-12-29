@@ -57,17 +57,17 @@
       return body;
     } finally { clearTimeout(timeout); }
   }
-  async function discover(query, fetcher = root.fetch.bind(root)) {
+  async function discover(query, fetcher = root.fetch.bind(root), kindHint) {
     const term = String(query || '').trim();
     if (term.length < 2) return [];
-    const lookups = await Promise.allSettled([
-      request('/movie/search', {query: term}, fetcher),
-      request('/tv/search', {title: term}, fetcher)
-    ]);
+    const kinds = ['movie','show'].includes(kindHint) ? [kindHint] : ['movie','show'];
+    const lookups = await Promise.allSettled(kinds.map(kind=>kind==='movie'
+      ? request('/movie/search', {query: term}, fetcher)
+      : request('/tv/search', {title: term}, fetcher)));
     const output = [];
     for (const [index, result] of lookups.entries()) {
       if (result.status !== 'fulfilled' || !Array.isArray(result.value.results)) continue;
-      const kind = index === 0 ? 'movie' : 'show';
+      const kind = kinds[index];
       for (const record of result.value.results) {
         const id = recordId(record), title = record.title || record.name || record.original_title || record.original_name;
         if (!id || !title) continue;
