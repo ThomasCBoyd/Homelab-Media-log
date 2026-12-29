@@ -127,3 +127,32 @@ test('connected AI verifies full title against TMDB without running OCR and requ
  try{await until(()=>dlg.all.some(n=>n.textContent==='AI match — confirm the title.'));assert.equal(state.uploads,1);assert.equal(state.ocr,0);assert.equal(state.saves,0);assert.ok(dlg.all.some(n=>n.textContent===title+' · Movie'));assert.ok(!dlg.all.some(n=>n.textContent.startsWith('RISE ·')));}
  finally{dlg.close();}
 });
+
+test('AI automatically performs a single deeper retry after an inconclusive fast reading',async()=>{
+ const body=new Node('body'),state={uploads:0,ocr:0,saves:0};
+ const pixels=new Uint8ClampedArray(16*24*4);
+ for(let i=0;i<384;i++)pixels.set(i%16<8?[230,180,20,255]:[20,30,60,255],i*4);
+ const el=(...a)=>{const node=new Node(...a);if(a[0]==='canvas'){node.getContext=()=>({drawImage(){},getImageData:()=>({data:pixels})});node.toBlob=fn=>fn(new Blob(['fake jpg'],{type:'image/jpeg'}));}return node;};
+ const button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
+ const document={body,createElement:el,getElementById:id=>body.all.find(n=>n.id===id),addEventListener(){},removeEventListener(){}};
+ const track={stop(){}},stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
+ const key='fake-private-test-key-only-12345';
+ const window={addEventListener(){},removeEventListener(){},localStorage:{getItem:k=>k==='tvland-vision-access-v1'?key:null},
+ BarcodeDetector:class{async detect(){return [];}},Tesseract:{createWorker:async()=>{state.ocr++;throw Error('must not start');}},
+ fetch:async(url,opts)=>{assert.equal(opts.headers.Authorization,'Bearer '+key);if(opts.method==='POST'){state.uploads++;assert.equal(url.includes('?retry=1'),state.uploads===2);return {ok:true,json:async()=>({match:state.uploads===1?null:{title:'Fantastic Four: Rise of the Silver Surfer',kind:'movie',year:2007}})};}return {ok:true,json:async()=>({ready:true,authorized:true})};}};
+ const data={items:[],channels:[]},title='Fantastic Four: Rise of the Silver Surfer';
+ const context={window,document,el,button,setTimeout,clearTimeout,AbortController,confirm:()=>true,navigator:{mediaDevices:{getUserMedia:async()=>stream}},channelSelector:()=>({wrap:el('div'),select:el('select')}),readableCollectionForDiscovery:()=>data,persistCollection:()=>{state.saves++;return true;},ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async q=>{assert.equal(q,title);return [{id:1,title:'RISE',kind:'show'},{id:2,title,kind:'movie',year:'2007',category:'Movie'}]}}};
+ vm.runInNewContext(source+'\nopenMediaScanner();',context);
+ const dlg=document.getElementById('mediaScan');
+ try{await until(()=>dlg.all.some(n=>n.textContent==='AI match — confirm the title.'));assert.equal(state.uploads,2);assert.equal(state.ocr,0);assert.equal(state.saves,0);assert.ok(dlg.all.some(n=>n.textContent===title+' · Movie'));assert.ok(!dlg.all.some(n=>n.textContent.startsWith('RISE ·')));}
+ finally{dlg.close();}
+});
+
+test('AI title verification accepts omitted articles but never unrelated fragment results',()=>{
+ const ctx=vm.createContext({ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}});vm.runInContext(source,ctx);
+ ctx.hits=[{title:'The Lord of the Rings: The Fellowship of the Ring',year:'2001',kind:'movie'},{title:'E-Ring',year:'2005',kind:'show'}];
+ ctx.match={title:'Lord of the Rings: Fellowship of the Ring',year:2002,kind:'movie'};
+ assert.equal(vm.runInContext('verifiedVisionHits(hits,match).length',ctx),1);
+ ctx.match={title:'RING',year:null,kind:'unknown'};
+ assert.equal(vm.runInContext('verifiedVisionHits(hits,match).length',ctx),0);
+});
