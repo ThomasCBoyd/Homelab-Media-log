@@ -106,3 +106,24 @@ test('visual recognition opens one confirmed match without OCR or barcode and le
    assert.equal(JSON.parse(stored['tv-land-visual-v1']).learned[0].hit.id,42);
  }finally{if(dialog.open)dialog.close();}
 });
+
+
+test('connected AI verifies full title against TMDB without running OCR and requires confirmation',async()=>{
+ const body=new Node('body'),state={uploads:0,ocr:0,saves:0};
+ const pixels=new Uint8ClampedArray(16*24*4);
+ for(let i=0;i<384;i++)pixels.set(i%16<8?[230,180,20,255]:[20,30,60,255],i*4);
+ const el=(...a)=>{const node=new Node(...a);if(a[0]==='canvas'){node.getContext=()=>({drawImage(){},getImageData:()=>({data:pixels})});node.toBlob=fn=>fn(new Blob(['fake jpg'],{type:'image/jpeg'}));}return node;};
+ const button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
+ const document={body,createElement:el,getElementById:id=>body.all.find(n=>n.id===id),addEventListener(){},removeEventListener(){}};
+ const track={stop(){}},stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
+ const key='fake-private-test-key-only-12345';
+ const window={addEventListener(){},removeEventListener(){},localStorage:{getItem:k=>k==='tvland-vision-access-v1'?key:null},
+ BarcodeDetector:class{async detect(){return [];}},Tesseract:{createWorker:async()=>{state.ocr++;throw Error('must not start');}},
+ fetch:async(url,opts)=>{assert.equal(opts.headers.Authorization,'Bearer '+key);if(opts.method==='POST'){state.uploads++;return {ok:true,json:async()=>({match:{title:'Fantastic Four: Rise of the Silver Surfer',kind:'movie',year:2007}})};}return {ok:true,json:async()=>({ready:true,authorized:true})};}};
+ const data={items:[],channels:[]},title='Fantastic Four: Rise of the Silver Surfer';
+ const context={window,document,el,button,setTimeout,clearTimeout,AbortController,confirm:()=>true,navigator:{mediaDevices:{getUserMedia:async()=>stream}},channelSelector:()=>({wrap:el('div'),select:el('select')}),readableCollectionForDiscovery:()=>data,persistCollection:()=>{state.saves++;return true;},ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async q=>{assert.equal(q,title);return [{id:1,title:'RISE',kind:'show'},{id:2,title,kind:'movie',year:'2007',category:'Movie'}]}}};
+ vm.runInNewContext(source+'\nopenMediaScanner();',context);
+ const dlg=document.getElementById('mediaScan');
+ try{await until(()=>dlg.all.some(n=>n.textContent==='AI match — confirm the title.'));assert.equal(state.uploads,1);assert.equal(state.ocr,0);assert.equal(state.saves,0);assert.ok(dlg.all.some(n=>n.textContent===title+' · Movie'));assert.ok(!dlg.all.some(n=>n.textContent.startsWith('RISE ·')));}
+ finally{dlg.close();}
+});
