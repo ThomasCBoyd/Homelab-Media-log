@@ -48,7 +48,21 @@ export default {async fetch(request,env){
   if(request.method==='GET'){
     if(!ready)return response({ready:false},503);
     const supplied=request.headers.get('authorization')?.replace(/^Bearer /,'');
-    return response({ready:true,authorized:await equalSecret(supplied,key),version:'fast-2'});
+    const authorized=await equalSecret(supplied,key);
+    const upc=new URL(request.url).searchParams.get('upc');
+    if(upc!==null){
+      if(origin!==APP_ORIGIN||!authorized)return response({error:'Scanner key required'},401);
+      if(!/^\d{8,14}$/.test(upc))return response({error:'Invalid barcode'},400);
+      // Free lookup only. Send the product number, never the camera image or key.
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),2500);
+      try{
+        const result=await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc='+upc,{signal:controller.signal,headers:{Accept:'application/json'}});
+        if(!result.ok)return response({items:[]});
+        const data=await result.json();
+        return response({items:(Array.isArray(data.items)?data.items:[]).slice(0,5).map(({title,category})=>({title:String(title||'').slice(0,200),category:String(category||'').slice(0,200)}))});
+      }catch{return response({items:[]});}finally{clearTimeout(timer);}
+    }
+    return response({ready:true,authorized,version:'fast-4'});
   }
   if(request.method!=='POST')return response({error:'Method not allowed'},405);
   if(!ready)return response({error:'AI is not configured'},503);
