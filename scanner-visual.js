@@ -107,11 +107,12 @@ function create({storage,createCanvas,loadImage}){
   }
   if(frames.length&&!disposed)records.push({hit,frames});
  }
- async function preload(entries){
+ async function preload(entries,{cachedOnly=false}={}){
   const jobs=entries.flatMap(e=>e.urls.map(url=>({hit:e.hit,url})));
   // Rebuild cached references immediately before scheduling any network work.
   const uncached=[];
   for(const job of jobs){if(Array.isArray(cache[posterURL(job.url)])&&cache[posterURL(job.url)].length&&cache[posterURL(job.url)].every(valid))add(job.hit,job.url);else uncached.push(job);}
+  if(cachedOnly){save();return;}
   let at=0;
   await Promise.all(Array.from({length:4},async()=>{while(!disposed&&at<uncached.length){const job=uncached[at++];await add(job.hit,job.url);}}));save();
  }
