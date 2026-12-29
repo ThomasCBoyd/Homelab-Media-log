@@ -169,6 +169,19 @@ function verifiedVisionHits(hits,match){
   if(/^\p{L}{1,4}$/u.test(match.title.trim()))return [];
   return matches;
 }
+// Only use a unique, exact local title for a known barcode or an AI match with
+// matching release year and media type. Never guess between remakes.
+function localScannerHit(hits,match,knownBarcode=false){
+  const exact=verifiedVisionHits(hits,match);
+  const candidates=exact.filter(h=>knownBarcode||(match.year&&match.kind&&match.kind!=='unknown'&&Number(h.year)===Number(match.year)&&h.kind===match.kind));
+  const unique=[...new Map(candidates.map(h=>[h.kind+':'+h.id,h])).values()];
+  return unique.length===1?unique:[];
+}
+function barcodeTitle(item){
+  if(!item||typeof item.title!=='string')return '';
+  if(!/\b(?:dvd|blu[- ]?ray|uhd|vhs|movies?|films?)\b/i.test(item.title+' '+(item.category||'')))return '';
+  return item.title.replace(/\s*[([](?:[^\])]*\b(?:dvd|blu[- ]?ray|widescreen|fullscreen|edition|digital|4k|uhd|region)\b[^\])]*)[\])]/gi,'').replace(/\s*[-,:]?\s+\b(?:dvd|blu[- ]?ray|vhs|4k uhd|widescreen|fullscreen)\b.*$/i,'').trim();
+}
 function openMediaScanner() {
   if(document.getElementById('mediaScan')) return;
   const dialog=el('dialog','scanner-live'); dialog.id='mediaScan';
@@ -180,13 +193,14 @@ function openMediaScanner() {
   let visionReady=false,visionKey='',visionChecking=false,visionController=null,lastVision=null,priorVision=null,visionBlocked=false,retryStrong=false;
   try{visionKey=window.localStorage?.getItem(VISION_KEY)||'';}catch{}
   const visualAPI=window.TVLandVisual;
-  let visual=null,currentVisual=[],priorVisual=[],visualStreak='',visualCount=0;
+  let catalogHits=[],visual=null,currentVisual=[],priorVisual=[],visualStreak='',visualCount=0;
   const pendingVisuals=new Map();let manualVisual=[],matchFrames=[];
   if(visualAPI){
     let storage,savedPosters={};
     try{storage=window.localStorage;savedPosters=JSON.parse(storage.getItem('comcast-posters-v1')||'{}');}catch{}
     visual=visualAPI.create({storage,createCanvas:()=>el('canvas'),loadImage:visualAPI.loadImage});
-    visual.preload(visualAPI.catalog(readableCollectionForDiscovery(),savedPosters),{cachedOnly:Boolean(visionKey)}).catch(()=>{});
+    const catalog=visualAPI.catalog(readableCollectionForDiscovery(),savedPosters);catalogHits=catalog.map(e=>e.hit);
+    visual.preload(catalog,{cachedOnly:Boolean(visionKey)}).catch(()=>{});
   }
   const heading=el('div','scanner-header');
   const close=button('Close','secondary',()=>{if(!queue.length||confirm('Discard unsaved scans?'))dialog.close();});
@@ -282,7 +296,9 @@ function openMediaScanner() {
         if(!current())return {stale:true};
         if(!match)continue;
         message.textContent='Checking title in TMDB…';
-        const hits=verifiedVisionHits(await ClassicMetadata.discover(match.title),match);
+        const local=localScannerHit(catalogHits,match);
+        if(local.length)return {match,hits:local};
+        const hits=verifiedVisionHits(await ClassicMetadata.discover(match.title,undefined,match.kind),match);
         if(!current())return {stale:true};
         if(hits.length)return {match,hits};
       }catch(error){
@@ -369,7 +385,7 @@ function openMediaScanner() {
       if(visual)(async()=>{
         const visualFrame=frameReader();
         while(active()){
-          await tick(visionReady?500:400);if(!active()||panelMode)continue;
+          await tick(visionReady?250:300);if(!active()||panelMode)continue;
           const canvas=visualFrame(300);if(!canvas)continue;
           const frames=visualAPI.fingerprints(canvas,()=>el('canvas'));
           if(!frames.length){currentVisual=[];priorVisual=[];visualStreak='';visualCount=0;continue;}
@@ -397,7 +413,16 @@ function openMediaScanner() {
           const fp=visionFingerprint(canvas,sample),stable=visionDistance(fp,priorVision)<13;
           priorVision=fp;
           if(!stable||fp.contrast<13||visionDistance(fp,lastVision)<13)continue;
-          const epoch=scanEpoch,frames=currentVisual;lastVision=fp;retryAI.hidden=true;
+          const epoch=scanEpoch;
+          // Capture compact artwork signatures from this same frame, even before
+          // the slower local reader has completed its first two readings.
+          const frames=visualAPI?.fingerprints(canvas,()=>el('canvas'))||currentVisual;
+          const artwork=frames.length&&visual?.match(frames);
+          lastVision=fp;retryAI.hidden=true;
+          if(artwork){
+            if(queue.some(x=>x.id===artwork.hit.id&&x.kind===artwork.hit.kind)){message.textContent='Already queued. Move to the next case.';continue;}
+            lastKey=coverKey(artwork.hit.title);await find(artwork.hit.title,[artwork.hit],false,frames,'artwork');continue;
+          }
           const strong=retryStrong;retryStrong=false;
           const valid=()=>active()&&epoch===scanEpoch&&!panelMode;
           const current=()=>{
@@ -467,8 +492,24 @@ function openMediaScanner() {
   function handleCode(value){
     lastCode=value;code=value;clearCode.hidden=false;resetReadings();
     const known=readableCollectionForDiscovery()?.scanCodes?.[value];
-    if(known){lastKey=coverKey(known);find(known);return;}
+    if(known){lastKey=coverKey(known);const local=localScannerHit(catalogHits,{title:known,kind:'unknown'},true);find(known,local.length?local:undefined,false,[],'barcode');return;}
     message.textContent='Barcode '+value+' read. Turn the same case to its cover.';
+    if(visionReady&&!panelMode)lookupBarcode(value,scanEpoch);
+  }
+  async function lookupBarcode(value,epoch){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);
+    const current=()=>dialog.open&&epoch===scanEpoch&&!panelMode&&code===value;
+    try{
+      const response=await window.fetch(VISION_ENDPOINT+'?upc='+encodeURIComponent(value),{headers:{Authorization:'Bearer '+visionKey},signal:controller.signal,cache:'no-store'});
+      if(!response.ok||!current())return;
+      const data=await response.json();
+      const titles=[...new Set((Array.isArray(data.items)?data.items:[]).map(barcodeTitle).filter(Boolean))];
+      if(titles.length!==1||!current())return;
+      const match={title:titles[0],kind:'unknown'},local=localScannerHit(catalogHits,match,true);
+      const hits=local.length?local:verifiedVisionHits(await ClassicMetadata.discover(match.title),match);
+      if(!current()||!hits.length)return;
+      lastKey=coverKey(match.title);await find(match.title,hits,false,[],'barcode');
+    }catch{}finally{clearTimeout(timer);}
   }
   function pick(){
     const input=el('input');input.type='file';input.accept='image/*';
@@ -563,7 +604,7 @@ function openMediaScanner() {
     try{
       const hits=verifiedHits||await ClassicMetadata.discover(term);
       if(ticket!==lookup||!dialog.open)return;
-      message.textContent=hits.length?(method==='artwork'?'Artwork match — confirm the title.':method==='ai'?'AI match — confirm the title.':code?'Confirm the cover matches barcode '+code+'.':corrected?'Possible title match — check the cover.':'Select the matching title.'):'No matches. Edit the title or scan next.';
+      message.textContent=hits.length?(method==='artwork'?'Artwork match — confirm the title.':method==='ai'?'AI match — confirm the title.':method==='barcode'?'Barcode match — confirm the title.':code?'Confirm the cover matches barcode '+code+'.':corrected?'Possible title match — check the cover.':'Select the matching title.'):'No matches. Edit the title or scan next.';
       multi.hidden=hits.length<2;
       for(const hit of hits){
         const row=button('','secondary result',()=>{
