@@ -19,7 +19,7 @@ class Node {
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn){for(let i=0;i<130;i++){const v=fn();if(v)return v;await wait(25);}throw Error('Timed out waiting for scanner state');}
-test('single camera automatically identifies a saved barcode and then a cover and reviews before saving',async()=>{
+test('single camera identifies a saved barcode and cover and adds immediately without a queue',async()=>{
   const body=new Node('body'), state={code:'012345678905',title:'',starts:0,stops:0,saves:0,queries:[]};
   let data={items:[],channels:[],scanCodes:{'012345678905':'Known Movie'},extra:{keep:true}};
   const el=(...a)=>new Node(...a), button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
@@ -31,31 +31,33 @@ test('single camera automatically identifies a saved barcode and then a cover an
   const context={window,document,el,button,setTimeout,confirm:()=>true,
     navigator:{mediaDevices:{getUserMedia:async()=>{state.starts++;return stream;}}},
     channelSelector:()=>({wrap:el('div'),select:el('select')}),
-    readableCollectionForDiscovery:()=>data,discoveryDuplicate:()=>false,existingTitle:()=>null,
-    appendDiscovery:(next,hit)=>{next.items.push(hit);return hit.id;},
+    readableCollectionForDiscovery:()=>data,discoveryDuplicate:()=>false,existingTitle:(hit,record)=>record.items.find(x=>x.id===hit.id),
+    appendDiscovery:(next,hit)=>{next.items.push({...hit,owned:true});return hit.id;},
     persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},
     ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async title=>{state.queries.push(title);return [{id:title==='Known Movie'?1:2,title:title==='X-MEM'?'Unrelated Movie':title,kind:'movie',category:'Movie'}];},request:async(_,args)=>({id:args.id})}
   };
   vm.runInNewContext(source+'\nopenMediaScanner();',context);
   const dialog=document.getElementById('mediaScan');
   const get=text=>dialog.all.find(n=>n.textContent===text);
-  const hit=title=>dialog.all.find(n=>n.tag==='button'&&n.children.some(c=>c.textContent===title+' · Movie'));
+  const hit=title=>dialog.all.find(n=>n.tag==='button'&&n.children.some(c=>c.children.some(d=>d.textContent===title)));
   try {
     assert.equal(state.starts,1);
     assert.equal(get('Cover'),undefined);assert.equal(get('Batch'),undefined);
-    (await until(()=>hit('Known Movie'))).onclick();
-    assert.ok(get('Review (1)'));
+    await until(()=>hit('Known Movie'));
+    assert.equal(state.saves,0);assert.ok(!get('Review (1)'));
+    await get('Add to Movies').onclick();
+    assert.equal(state.saves,1);assert.equal(state.stops,0);
+    get('Scan next').onclick();
     state.code='098765432109';
     await until(()=>dialog.all.some(n=>n.textContent.includes('Barcode 098765432109 read')));
     state.code='';state.title='V4';
     await wait(700);assert.equal(state.queries.includes('V4'),false);
     state.title='X-MEM';
-    (await until(()=>hit('X-MEN'))).onclick();
+    await until(()=>hit('X-MEN'));
     assert.equal(hit('Unrelated Movie'),undefined);
-    get('Review (2)').onclick();
-    assert.equal(state.starts,1);assert.equal(state.stops,0);assert.equal(state.saves,0);
-    await get('Confirm selections').onclick();
-    assert.equal(state.saves,1);assert.equal(state.stops,1);assert.equal(data.items.length,2);
+    assert.equal(state.starts,1);assert.equal(state.stops,0);assert.equal(state.saves,1);
+    await get('Add to Movies').onclick();
+    assert.equal(state.saves,2);assert.equal(state.stops,0);assert.equal(data.items.length,2);
     assert.equal(data.scanCodes['098765432109'],'X-MEN');assert.equal(data.extra.keep,true);
   }finally{if(dialog.open)dialog.close();}
 });
@@ -73,9 +75,9 @@ test('cover OCR rejects short fragments and disc labels and normalizes hyphenate
  assert.equal(vm.runInContext("exactCoverHits([{title:'X-Men'},{title:'X-Men 2'}],'X MEN').length",ctx),1);
 });
 
-test('visual recognition opens one confirmed match without OCR or barcode and learns after saving',async()=>{
+test('visual recognition opens one match without OCR or barcode and learns when existing title is marked owned',async()=>{
  const V=require('../scanner-visual.js');
- const body=new Node('body'),state={starts:0,stops:0,saves:0,queries:0},stored={};
+ const body=new Node('body'),state={starts:0,stops:0,saves:0,queries:0,opens:0},stored={};
  const pixels=new Uint8ClampedArray(8*12*4);
  for(let i=0;i<96;i++)pixels.set(i%8<4?[240,180,20,255]:[15,50,190,255],i*4);
  const el=(...a)=>{const node=new Node(...a);if(a[0]==='canvas')node.getContext=()=>({drawImage(){},getImageData:()=>({data:pixels.slice()}),putImageData(){}});return node;};
@@ -90,20 +92,22 @@ test('visual recognition opens one confirmed match without OCR or barcode and le
  const ctx={window,document,el,button,setTimeout,confirm:()=>true,
    navigator:{mediaDevices:{getUserMedia:async()=>{state.starts++;return stream;}}},
    channelSelector:()=>({wrap:el('div'),select:el('select')}),
-   readableCollectionForDiscovery:()=>data,discoveryDuplicate:()=>true,existingTitle:()=>data.items[0],
-   persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},
+   readableCollectionForDiscovery:()=>data,discoveryDuplicate:()=>true,existingTitle:(_,record)=>record.items[0],
+   persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},openMovie(item){assert.equal(item.id,'old');state.opens++;},
    ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>{state.queries++;return [];}}};
  vm.runInNewContext(source+'\nopenMediaScanner();',ctx);
  const dialog=document.getElementById('mediaScan'),get=text=>dialog.all.find(n=>n.textContent===text);
  try{
-   await until(()=>get('Artwork match — confirm the title.'));
+   await until(()=>get('Cover recognized'));
    assert.equal(state.queries,0);assert.equal(state.saves,0);
-   const result=dialog.all.find(n=>n.tag==='button'&&n.children.some(c=>c.textContent.startsWith('Artwork Fixture')));
-   assert.ok(result);result.onclick();
-   assert.equal(JSON.parse(stored['tv-land-visual-v1']).learned.length,0);
-   get('Review (1)').onclick();await get('Confirm selections').onclick();
-   assert.equal(state.saves,1);assert.equal(state.starts,1);assert.equal(state.stops,1);
+   const result=dialog.all.find(n=>n.tag==='button'&&n.children.some(c=>c.children.some(d=>d.textContent==='Artwork Fixture')));
+   assert.ok(result);assert.equal(JSON.parse(stored['tv-land-visual-v1']).learned.length,0);
+   await get('Mark as Owned').onclick();
+   assert.equal(state.saves,1);assert.equal(state.starts,1);assert.equal(state.stops,0);assert.equal(data.items[0].owned,true);
    assert.equal(JSON.parse(stored['tv-land-visual-v1']).learned[0].hit.id,42);
+   assert.equal(get('Already owned').disabled,true);
+   dialog.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title')).onclick();
+   assert.equal(state.opens,1);assert.equal(state.saves,1);assert.equal(state.stops,1);
  }finally{if(dialog.open)dialog.close();}
 });
 
@@ -124,7 +128,7 @@ test('connected AI verifies full title against TMDB without running OCR and requ
  const context={window,document,el,button,setTimeout,clearTimeout,AbortController,confirm:()=>true,navigator:{mediaDevices:{getUserMedia:async()=>stream}},channelSelector:()=>({wrap:el('div'),select:el('select')}),readableCollectionForDiscovery:()=>data,persistCollection:()=>{state.saves++;return true;},ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async q=>{assert.equal(q,title);return [{id:1,title:'RISE',kind:'show'},{id:2,title,kind:'movie',year:'2007',category:'Movie'}]}}};
  vm.runInNewContext(source+'\nopenMediaScanner();',context);
  const dlg=document.getElementById('mediaScan');
- try{await until(()=>dlg.all.some(n=>n.textContent==='AI match — confirm the title.'));assert.equal(state.uploads,1);assert.equal(state.ocr,0);assert.equal(state.saves,0);assert.ok(dlg.all.some(n=>n.textContent===title+' · Movie'));assert.ok(!dlg.all.some(n=>n.textContent.startsWith('RISE ·')));}
+ try{await until(()=>dlg.all.some(n=>n.textContent==='Cover recognized'));assert.equal(state.uploads,1);assert.equal(state.ocr,0);assert.equal(state.saves,0);assert.ok(dlg.all.some(n=>n.textContent===title));assert.ok(!dlg.all.some(n=>n.textContent==='RISE'));}
  finally{dlg.close();}
 });
 
@@ -144,7 +148,7 @@ test('AI automatically performs a single deeper retry after an inconclusive fast
  const context={window,document,el,button,setTimeout,clearTimeout,AbortController,confirm:()=>true,navigator:{mediaDevices:{getUserMedia:async()=>stream}},channelSelector:()=>({wrap:el('div'),select:el('select')}),readableCollectionForDiscovery:()=>data,persistCollection:()=>{state.saves++;return true;},ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async q=>{assert.equal(q,title);return [{id:1,title:'RISE',kind:'show'},{id:2,title,kind:'movie',year:'2007',category:'Movie'}]}}};
  vm.runInNewContext(source+'\nopenMediaScanner();',context);
  const dlg=document.getElementById('mediaScan');
- try{await until(()=>dlg.all.some(n=>n.textContent==='AI match — confirm the title.'));assert.equal(state.uploads,2);assert.equal(state.ocr,0);assert.equal(state.saves,0);assert.ok(dlg.all.some(n=>n.textContent===title+' · Movie'));assert.ok(!dlg.all.some(n=>n.textContent.startsWith('RISE ·')));}
+ try{await until(()=>dlg.all.some(n=>n.textContent==='Cover recognized'));assert.equal(state.uploads,2);assert.equal(state.ocr,0);assert.equal(state.saves,0);assert.ok(dlg.all.some(n=>n.textContent===title));assert.ok(!dlg.all.some(n=>n.textContent==='RISE'));}
  finally{dlg.close();}
 });
 
@@ -185,6 +189,32 @@ test('unknown barcode lookup verifies full product title without waiting for an 
  const context={window,document,el,button,setTimeout,clearTimeout,AbortController,confirm:()=>true,navigator:{mediaDevices:{getUserMedia:async()=>stream}},channelSelector:()=>({wrap:el('div'),select:el('select')}),readableCollectionForDiscovery:()=>({items:[],channels:[]}),ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async q=>{state.searches++;assert.equal(q,title);return [{id:1,title,kind:'movie',year:'2001',category:'Movie'}];}}};
  vm.runInNewContext(source+'\nopenMediaScanner();',context);
  const dlg=document.getElementById('mediaScan');
- try{await until(()=>dlg.all.some(n=>n.textContent==='Barcode match — confirm the title.'));assert.equal(state.lookups,1);assert.equal(state.searches,1);assert.equal(state.uploads,0);}
+ try{await until(()=>dlg.all.some(n=>n.textContent==='Barcode recognized'));assert.equal(state.lookups,1);assert.equal(state.searches,1);assert.equal(state.uploads,0);}
  finally{dlg.close();}
+});
+
+test('unknown series detail is previewed without saving, then Add opens full series page',async()=>{
+ const body=new Node('body'),state={saves:0,opens:0,starts:0,stops:0};
+ let data={items:[],channels:[],scanCodes:{'012345678905':'Known Series'}};
+ const el=(...a)=>new Node(...a),button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
+ const document={body,createElement:el,getElementById:id=>body.all.find(n=>n.id===id),addEventListener(){},removeEventListener(){}};
+ const track={stop(){state.stops++;}},stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
+ const window={addEventListener(){},removeEventListener(){},BarcodeDetector:class{async detect(){return [{rawValue:'012345678905'}];}},Tesseract:{createWorker:async()=>({setParameters:async()=>{},terminate:async()=>{},recognize:async()=>({data:{lines:[]}})})}};
+ const context={window,document,el,button,setTimeout,confirm:()=>true,
+ navigator:{mediaDevices:{getUserMedia:async()=>{state.starts++;return stream;}}},
+ readableCollectionForDiscovery:()=>data,existingTitle:(hit,record)=>record.items.find(x=>x.id===hit.id),
+ appendDiscovery:(next,hit,info,channel,owned)=>{next.items.push({...hit,owned,channel});return hit.id;},
+ persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},openShow(item){assert.equal(item.id,3);state.opens++;},
+ ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>[{id:3,title:'Known Series',kind:'show',category:'TV series'}],request:async(path,{id})=>{assert.equal(path,'/tv/details');return {id};},fields:()=>({description:'Series overview'})}};
+ vm.runInNewContext(source+'\nopenMediaScanner();',context);
+ const dlg=document.getElementById('mediaScan'),get=text=>dlg.all.find(n=>n.textContent===text);
+ try{
+   await until(()=>get('Add to TV Shows'));
+   const card=dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title'));
+   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Series overview'));
+   get('‹ Back to scan').onclick();assert.equal(state.saves,0);assert.equal(state.starts,1);
+   await dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title')).onclick();
+   await dlg.all.find(n=>n.tag==='button'&&n.textContent==='Add to TV Shows'&&n.parent.cls==='scanner-detail').onclick();
+   assert.equal(state.saves,1);assert.equal(state.opens,1);assert.equal(state.stops,1);assert.equal(data.items[0].owned,true);
+ }finally{if(dlg.open)dlg.close();}
 });
