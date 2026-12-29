@@ -119,6 +119,44 @@ async function barcodeReader(){
   };
 }
 
+// Cloud vision is optional and activated once per device with the private key.
+const VISION_ENDPOINT='https://tvlandscanner.thomasboydspam.workers.dev/';
+const VISION_KEY='tvland-vision-access-v1';
+function visionFingerprint(canvas,sample){
+  sample.width=16;sample.height=24;
+  const ctx=sample.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(canvas,0,0,16,24);
+  const {data}=ctx.getImageData(0,0,16,24),values=new Uint8Array(384);
+  let sum=0,squares=0;
+  for(let i=0;i<values.length;i++){
+    const v=Math.round(.299*data[i*4]+.587*data[i*4+1]+.114*data[i*4+2]);
+    values[i]=v;sum+=v;squares+=v*v;
+  }
+  return {values,contrast:Math.sqrt(Math.max(0,squares/384-(sum/384)**2))};
+}
+function visionDistance(a,b){
+  if(!a||!b)return Infinity;
+  let sum=0;for(let i=0;i<a.values.length;i++)sum+=Math.abs(a.values[i]-b.values[i]);
+  return sum/a.values.length;
+}
+function visionJPEG(canvas){
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
+    if(!blob||blob.size>400000)reject(Error('Image too large'));else resolve(blob);
+  },'image/jpeg',.68));
+}
+async function recognizeVision(canvas,key,signal){
+  const blob=await visionJPEG(canvas);
+  const response=await window.fetch(VISION_ENDPOINT,{method:'POST',headers:{'Content-Type':'image/jpeg',Authorization:'Bearer '+key},body:blob,signal,cache:'no-store'});
+  if(!response.ok){const e=Error('AI unavailable');e.status=response.status;throw e;}
+  const match=(await response.json()).match;
+  return match&&typeof match.title==='string'&&match.title.trim().length>=2?match:null;
+}
+function verifiedVisionHits(hits,match){
+  const exact=exactCoverHits(hits,match.title);
+  const matches=exact.filter(h=>match.kind==='unknown'||!match.kind||h.kind===match.kind);
+  const byYear=matches.filter(h=>Number(h.year)===Number(match.year));
+  return match.year&&byYear.length?byYear:matches;
+}
 function openMediaScanner() {
   if(document.getElementById('mediaScan')) return;
   const dialog=el('dialog','scanner-live'); dialog.id='mediaScan';
@@ -127,6 +165,8 @@ function openMediaScanner() {
   let code='',generation=0,lookup=0,panelMode='',lastKey='',lastCode='',multiple=false;
   let evidence=[],attempted=new Map(),autoPending=false,autoTicket=0;
   let cameraWorker,cameraStream,scanEpoch=0;
+  let visionReady=false,visionKey='',visionChecking=false,visionController=null,lastVision=null,priorVision=null,visionBlocked=false;
+  try{visionKey=window.localStorage?.getItem(VISION_KEY)||'';}catch{}
   const visualAPI=window.TVLandVisual;
   let visual=null,currentVisual=[],priorVisual=[],visualStreak='',visualCount=0;
   const pendingVisuals=new Map();let manualVisual=[],matchFrames=[];
@@ -152,7 +192,11 @@ function openMediaScanner() {
   clearCode.hidden=true;
   const reviewButton=button('Review (0)','',showReview);
   reviewButton.disabled=true;
-  controls.append(manual,clearCode,cameraStart,reviewButton);
+  const connectAI=button('Connect AI','secondary',connectVision);
+  connectAI.hidden=typeof window.fetch!=='function';
+  const retryAI=button('Retry cover','secondary',()=>{lastVision=null;priorVision=null;message.textContent='Hold the cover steady.';});
+  retryAI.hidden=true;
+  controls.append(manual,clearCode,cameraStart,connectAI,retryAI,reviewButton);
   const panel=el('section','scanner-panel'); panel.hidden=true;
   const panelHead=el('div','buttons');
   const panelTitle=el('h3','','Matches');
@@ -187,7 +231,31 @@ function openMediaScanner() {
     next.textContent=reviewing?'Keep scanning':'Scan next';
     if(mode)panel.scrollTop=0;
   }
-  function resetReadings(){evidence=[];attempted.clear();autoPending=false;autoTicket++;scanEpoch++;currentVisual=[];priorVisual=[];visualStreak='';visualCount=0;}
+  function resetReadings(){visionController?.abort();visionController=null;priorVision=null;retryAI.hidden=true;evidence=[];attempted.clear();autoPending=false;autoTicket++;scanEpoch++;currentVisual=[];priorVisual=[];visualStreak='';visualCount=0;}
+  async function checkVision(){
+    if(typeof window.fetch!=='function'||!visionKey)return;
+    visionChecking=true;
+    const key=visionKey;
+    try{
+      const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),5000);
+      let response;
+      try{response=await window.fetch(VISION_ENDPOINT,{headers:{Authorization:'Bearer '+key},cache:'no-store',signal:controller.signal});}finally{clearTimeout(timeout);}
+      const status=await response.json();
+      if(!dialog.open||key!==visionKey)return;
+      visionReady=Boolean(response.ok&&status.ready&&status.authorized);
+      visionBlocked=!visionReady;connectAI.hidden=visionReady;
+      if(!panelMode&&!visionReady)message.textContent='AI not connected. Tap Connect AI or scan normally.';
+    }catch{if(dialog.open&&key===visionKey){visionReady=false;visionBlocked=true;connectAI.hidden=false;}}
+    finally{if(key===visionKey)visionChecking=false;}
+  }
+  async function connectVision(){
+    const key=window.prompt('Enter the private TV Land scanner key. Cropped covers are sent to Cloudflare AI when enabled. Your key stays on this device.',visionKey);
+    if(!key||key.trim().length<24)return;
+    visionKey=key.trim();visionReady=false;visionBlocked=false;lastVision=null;
+    try{window.localStorage.setItem(VISION_KEY,visionKey);}catch{}
+    resetReadings();message.textContent='Connecting AI…';await checkVision();
+    if(dialog.open&&!panelMode&&visionReady)message.textContent='AI connected. Point at a cover or barcode.';
+  }
   function resume(){
     lookup++;resetReadings();manualVisual=[];code='';clearCode.hidden=true;query.value='';results.replaceChildren();
     multi.hidden=true;multiple=false;multi.textContent='Select multiple';multi.setAttribute('aria-pressed','false');
@@ -280,7 +348,48 @@ function openMediaScanner() {
           find(title,[match.hit],false,frames,'artwork');
         }
       })().catch(()=>{});
-      coverReader().then(async worker=>{
+      // The AI path gets one steady, full-cover image; local barcodes and known artwork
+      // stay active. No background upload until the user connects a private key.
+      if(typeof window.fetch==='function')(async()=>{
+        const aiFrame=frameReader(),sample=el('canvas');
+        while(active()){
+          await tick(260);
+          if(!active()||panelMode||!visionReady||visionBlocked)continue;
+          const canvas=aiFrame(800,'none',{pad:.10});if(!canvas)continue;
+          const fp=visionFingerprint(canvas,sample),stable=visionDistance(fp,priorVision)<8;
+          priorVision=fp;
+          if(!stable||fp.contrast<13||visionDistance(fp,lastVision)<13)continue;
+          const epoch=scanEpoch,frames=currentVisual;lastVision=fp;retryAI.hidden=true;
+          const controller=new AbortController();visionController=controller;
+          const timeout=setTimeout(()=>controller.abort(),9000);
+          message.textContent='Recognizing cover…';
+          try{
+            const match=await recognizeVision(canvas,visionKey,controller.signal);
+            if(!active()||epoch!==scanEpoch||panelMode)continue;
+            const fresh=aiFrame(800,'none',{pad:.10});
+            if(!fresh||visionDistance(fp,visionFingerprint(fresh,sample))>14)continue;
+            if(!match){message.textContent='Cover unclear. Move closer or retry.';retryAI.hidden=false;continue;}
+            const hits=verifiedVisionHits(await ClassicMetadata.discover(match.title),match);
+            if(!active()||epoch!==scanEpoch||panelMode)continue;
+            const now=aiFrame(800,'none',{pad:.10});
+            if(!now||visionDistance(fp,visionFingerprint(now,sample))>14)continue;
+            if(!hits.length){message.textContent='No verified title. Try another angle or Search.';retryAI.hidden=false;continue;}
+            const unqueued=hits.filter(h=>!queue.some(x=>x.id===h.id&&x.kind===h.kind));
+            if(!unqueued.length){message.textContent='Already queued. Move to the next case.';continue;}
+            lastKey=coverKey(match.title);await find(match.title,unqueued,false,frames,'ai');
+          }catch(error){
+            if(!active()||epoch!==scanEpoch||panelMode)continue;
+            if([401,403,429,503].includes(error.status)){visionBlocked=true;visionReady=false;connectAI.hidden=false;}
+            message.textContent=error.status===429?'AI limit reached. Barcode and local reading remain available.':'AI unavailable. Retry or use Search.';
+            retryAI.hidden=!visionReady;
+          }finally{clearTimeout(timeout);if(visionController===controller)visionController=null;}
+        }
+      })().catch(()=>{if(active()){visionReady=false;connectAI.hidden=false;}});
+      (async()=>{
+        // Avoid loading or running the slow text reader when AI is connected.
+        while(active()&&(visionReady||visionChecking))await tick(350);
+        if(!active())return;
+        const worker=await coverReader();
         if(!active()){await worker.terminate();return;}
         cameraWorker=worker;
         // Cycle over the padded cover and title bands. Raw/gray variants help stylized
@@ -296,13 +405,13 @@ function openMediaScanner() {
         ];
         let pass=0;
         while(active()){
-          await tick(180);if(!active()||panelMode)continue;
+          await tick(180);if(!active()||panelMode||visionReady||visionChecking)continue;
           const [filter,region,mode]=passes[pass++%passes.length];
           const canvas=coverFrame(1200,filter,region),epoch=scanEpoch,frames=currentVisual;
           if(!canvas)continue;
           let candidates;
           try{candidates=await readCoverCandidates(worker,canvas,mode);}catch{continue;}
-          if(!active()||epoch!==scanEpoch||panelMode)continue;
+          if(!active()||epoch!==scanEpoch||panelMode||visionReady||visionChecking)continue;
           evidence.push(candidates);if(evidence.length>8)evidence.shift();
           if(autoPending)continue;
           const eligible=candidates.map(candidate=>{
@@ -312,7 +421,7 @@ function openMediaScanner() {
             .sort((a,b)=>b.count-a.count||b.score-a.score);
           if(eligible.length)autoFind(eligible[0],frames);
         }
-      }).catch(()=>{if(active()&&!panelMode)message.textContent='Barcode scanning is available. Use Search if cover reading is unavailable.';});
+      })().catch(()=>{if(active()&&!panelMode&&!visionReady)message.textContent='Barcode scanning is available. Use Search if cover reading is unavailable.';});
     }catch{
       if(!active())return;
       stopCamera();message.textContent='Camera unavailable. Allow access, or use Search to choose a photo.';
@@ -345,6 +454,23 @@ function openMediaScanner() {
         const frames=visualAPI?.fingerprints(canvas,()=>el('canvas'))||[];
         const match=visual?.match(frames);
         if(match){await find(match.hit.title,[match.hit],false,frames,'artwork');return;}
+        if(visionReady){
+          const aiCanvas=el('canvas'),factor=Math.min(1,800/Math.max(canvas.width,canvas.height));
+          aiCanvas.width=Math.round(canvas.width*factor);aiCanvas.height=Math.round(canvas.height*factor);
+          aiCanvas.getContext('2d').drawImage(canvas,0,0,aiCanvas.width,aiCanvas.height);
+          const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),9000);
+          visionController=controller;
+          try{
+            const match=await recognizeVision(aiCanvas,visionKey,controller.signal);
+            if(ticket!==lookup||!dialog.open)return;
+            if(match){
+              const hits=verifiedVisionHits(await ClassicMetadata.discover(match.title),match);
+              if(ticket!==lookup||!dialog.open)return;
+              if(hits.length){await find(match.title,hits,false,frames,'ai');return;}
+            }
+            message.textContent='No verified AI match. Try a clearer photo or Search.';return;
+          }finally{clearTimeout(timeout);if(visionController===controller)visionController=null;}
+        }
         const worker=await coverReader();
         try{const title=await readCoverTitle(worker,canvas);if(ticket===lookup&&dialog.open&&title)await find(title,undefined,false,frames);}
         finally{await worker.terminate();}
@@ -408,7 +534,7 @@ function openMediaScanner() {
     try{
       const hits=verifiedHits||await ClassicMetadata.discover(term);
       if(ticket!==lookup||!dialog.open)return;
-      message.textContent=hits.length?(method==='artwork'?'Artwork match — confirm the title.':code?'Confirm the cover matches barcode '+code+'.':corrected?'Possible title match — check the cover.':'Select the matching title.'):'No matches. Edit the title or scan next.';
+      message.textContent=hits.length?(method==='artwork'?'Artwork match — confirm the title.':method==='ai'?'AI match — confirm the title.':code?'Confirm the cover matches barcode '+code+'.':corrected?'Possible title match — check the cover.':'Select the matching title.'):'No matches. Edit the title or scan next.';
       multi.hidden=hits.length<2;
       for(const hit of hits){
         const row=button('','secondary result',()=>{
@@ -496,5 +622,5 @@ function openMediaScanner() {
       cameraStart.hidden=false;
     }
   }
-  updatePanel('');draw();dialog.showModal();startCamera();
+  updatePanel('');draw();dialog.showModal();checkVision();startCamera();
 }
