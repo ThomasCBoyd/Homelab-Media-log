@@ -621,26 +621,64 @@ function openMediaScanner() {
       else message.textContent='No matches. Edit the title or scan next.';
     }catch{if(ticket===lookup&&dialog.open)message.textContent='TMDB unavailable. Try again or scan next.';}
   }
+  function renderScannedDetails(hit,info=null){
+    detail.replaceChildren();
+    const back=button('‹ Back to scan','scanner-detail-back',()=>{if(!saving){lookup++;showMatches();}});
+    const series=hit.kind==='show',meta=info?ClassicMetadata.fields(info):{};
+    const hero=el('section','scanner-detail-hero');
+    const posterUrl=meta.poster||hit.poster;
+    const backdropPath=info?.backdrop_path;
+    const backdropUrl=typeof backdropPath==='string'&&/^\/[\w.-]+$/.test(backdropPath)?'https://image.tmdb.org/t/p/w780'+backdropPath:posterUrl;
+    if(backdropUrl){
+      const art=el('img','scanner-detail-art');art.src=backdropUrl;art.alt='';art.setAttribute('aria-hidden','true');hero.append(art);
+    }
+    const header=el('div','scanner-detail-heading');
+    if(posterUrl){const poster=el('img','scanner-detail-poster');poster.src=posterUrl;poster.alt=hit.title+' poster';header.append(poster);}
+    header.append(el('p','scanner-detail-eyebrow',series?'TV SERIES':'MOVIE'),el('h2','scanner-detail-title',hit.title));
+    const category=[meta.year||hit.year,meta.genres,series?info?.status:meta.runtime].filter(Boolean).join(' · ');
+    if(category)header.append(el('p','scanner-detail-meta',category));
+    hero.append(header);
+    const statuses=el('div','scanner-detail-statuses');
+    for(const label of ['Owned','Ripped','In Jellyfin','In Ampchor'])statuses.append(el('span','',label+' —'));
+    hero.append(statuses);
+    const description=meta.description||hit.overview;
+    if(description)hero.append(el('p','scanner-detail-description',description));
+    const status=el('p','scanner-detail-notice',info?'Not in your collection yet.':'Loading details…');
+    status.setAttribute('role','status');detailStatus=status;hero.append(status);
+    if(info){
+      const add=button(addLabel(hit),'scanner-add',()=>saveHit(hit,add,true,info));
+      add.disabled=!!savedTitle(hit)?.owned;hero.append(add);
+    }
+    detail.append(back,hero);
+    if(series&&info&&Array.isArray(info.seasons)){
+      const seasons=info.seasons.filter(season=>season.season_number>0);
+      if(seasons.length){
+        const section=el('section','scanner-detail-collection');
+        section.append(el('h2','','Seasons & Episodes'));
+        for(const season of seasons){
+          const row=el('div','scanner-detail-season');
+          row.append(el('strong','',season.name||'Season '+season.season_number));
+          if(Number.isInteger(season.episode_count))row.append(el('span','',season.episode_count+' episodes'));
+          section.append(row);
+        }
+        detail.append(section);
+      }
+    }
+    return {status,hero};
+  }
   async function viewDetails(hit){
     if(saving)return;
     const existing=savedTitle(hit);
     if(existing){navigateSaved(hit,existing);return;}
     const ticket=++lookup;
-    updatePanel('detail');detail.replaceChildren();
-    const back=button('‹ Back to scan','secondary',()=>{lookup++;showMatches();});
-    const title=el('h2','',hit.title),status=el('p','','Loading details…');detailStatus=status;
-    detail.append(back,title,status);
+    updatePanel('detail');
+    const {status,hero}=renderScannedDetails(hit);
     try{
       const info=await ClassicMetadata.request(hit.kind==='show'?'/tv/details':'/movie/details',{id:hit.id});
       if(ticket!==lookup||!dialog.open)return;
       if(Number(info.id)!==Number(hit.id))throw Error('Could not verify title.');
-      const meta=ClassicMetadata.fields(info);
-      status.textContent=hit.category||destination(hit);
-      if(meta.poster||hit.poster){const poster=el('img','scanner-detail-poster');poster.src=meta.poster||hit.poster;poster.alt=hit.title+' poster';detail.append(poster);}
-      detail.append(el('p','',meta.description||hit.overview||'No description available.'));
-      const add=button(addLabel(hit),'scanner-add',()=>saveHit(hit,add,true,info));
-      add.disabled=!!savedTitle(hit)?.owned;detail.append(add);
-    }catch{if(ticket===lookup&&dialog.open){status.textContent='Could not load full details. Return to the scan or try again.';detail.append(button('Try again','secondary',()=>viewDetails(hit)));}}
+      renderScannedDetails(hit,info);
+    }catch{if(ticket===lookup&&dialog.open){status.textContent='Could not load full details. Return to the scan or try again.';hero.append(button('Try again','secondary',()=>viewDetails(hit)));}}
   }
   async function saveHit(hit,add,openAfter=false,info=null){
     if(saving)return;
