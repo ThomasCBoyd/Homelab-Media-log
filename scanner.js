@@ -650,6 +650,18 @@ function openMediaScanner() {
       add.disabled=!!savedTitle(hit)?.owned;hero.append(add);
     }
     detail.append(back,hero);
+    if(info){
+      const collection=el('section','scanner-detail-collection');
+      const tracking=el('div','scanner-detail-tracking');
+      const labels=series?['Episodes Owned','Episodes Ripped','In Jellyfin','In Ampchor']:['Owned','Ripped','In Jellyfin','In Ampchor'];
+      const count=Number.isInteger(info.number_of_episodes)&&info.number_of_episodes>0?info.number_of_episodes:null;
+      for(const label of labels){
+        const tile=el('div','scanner-detail-track');
+        tile.append(el('strong','',series?(count?'0/'+count:'—'):'No'),el('span','',label));tracking.append(tile);
+      }
+      collection.append(el('h2','','My Collection'),tracking,el('p','scanner-detail-notice','Add this title to manage collection tracking.'));
+      detail.append(collection);
+    }
     if(series&&info&&Array.isArray(info.seasons)){
       const seasons=info.seasons.filter(season=>season.season_number>0);
       if(seasons.length){
@@ -664,6 +676,7 @@ function openMediaScanner() {
         detail.append(section);
       }
     }
+    if(info)detail.append(el('p','scanner-detail-footer','Metadata provided by TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.'));
     return {status,hero};
   }
   async function viewDetails(hit){
