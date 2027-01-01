@@ -430,6 +430,24 @@ if(!collectionReadBlocked)migrate();else{const notice=el('p','empty','Your saved
  settings.addEventListener('click',()=>{panel.hidden=!panel.hidden;settings.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)panel.scrollIntoView({block:'nearest'});});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){panel.hidden=true;settings.setAttribute('aria-expanded','false');settings.focus();}});
 })();
-</script><script>if('serviceWorker' in navigator){let hadController=!!navigator.serviceWorker.controller;let refreshing=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!refreshing){refreshing=true;location.reload()}});window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(registration=>registration.update()).catch(error=>console.warn('TV Land offline setup unavailable:',error)));}</script></body></html>
+</script><script>
+if('serviceWorker' in navigator){
+ let hadController=!!navigator.serviceWorker.controller,refreshing=false,updatePending=false,checking=null,lastCheck=0;
+ const scannerOpen=()=>!!document.getElementById('mediaScan')?.open;
+ function refreshIfReady(){if(updatePending&&!refreshing&&!scannerOpen()&&!document.querySelector('dialog[open]')){refreshing=true;location.reload();}}
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController){updatePending=true;refreshIfReady();}hadController=true;});
+ function checkUpdate(force=false){
+  if(checking)return checking;
+  if(!force&&Date.now()-lastCheck<30000)return Promise.resolve();
+  lastCheck=Date.now();
+  checking=navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(registration=>registration.update()).catch(error=>console.warn('TV Land offline setup unavailable:',error)).finally(()=>checking=null);
+  return checking;
+ }
+ window.addEventListener('load',()=>checkUpdate(true));
+ window.addEventListener('pageshow',()=>{refreshIfReady();checkUpdate();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshIfReady();checkUpdate();}});
+ window.addEventListener('online',()=>checkUpdate(true));
+}
+</script></body></html>
 
 
