@@ -92,7 +92,7 @@ nav.display-nav[hidden]{display:none!important}
 #mediaScan.scanner-matched .scanner-panel{max-height:48dvh}
 #mediaScan .scanner-match-card{display:flex;flex-direction:column;gap:10px;margin:0 0 12px}
 #mediaScan .scanner-match-title{width:100%;display:flex;gap:12px;align-items:center;text-align:left;padding:12px;white-space:normal;background:#15385e;border:1px solid #557ca4;border-radius:12px}
-#mediaScan .scanner-match-title img{width:64px;height:96px;object-fit:cover;flex-shrink:0;border-radius:4px}
+#mediaScan .scanner-match-title img{width:64px;height:auto;max-height:none;aspect-ratio:auto;object-fit:contain;flex-shrink:0;border-radius:4px}
 #mediaScan .scanner-match-summary{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
 #mediaScan .scanner-match-summary strong{font-size:17px;overflow-wrap:anywhere;line-height:1.25}
 #mediaScan .scanner-kind{font-size:13px;color:#c4d9ef;font-weight:400}
@@ -108,10 +108,10 @@ nav.display-nav[hidden]{display:none!important}
 #mediaScan .scanner-detail[hidden],#mediaScan [hidden]{display:none!important}
 #mediaScan .scanner-detail-back{align-self:flex-start;background:none;color:#ffd15a;text-decoration:underline;border:0;padding:4px 0;min-height:44px;text-align:left;font-weight:600}
 #mediaScan .scanner-detail-hero{position:relative;isolation:isolate;overflow:hidden;border:1px solid #ffd15a;border-radius:16px;padding:clamp(16px,4vw,48px);background:#082650}
-#mediaScan .scanner-detail-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%;opacity:.62;z-index:-2;pointer-events:none}
+#mediaScan .scanner-detail-art{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover;object-position:center 30%;opacity:.62;z-index:-2;pointer-events:none}
 #mediaScan .scanner-detail-hero:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,23,53,.93),rgba(6,23,53,.35)),linear-gradient(0deg,#082650,transparent);z-index:-1;pointer-events:none}
 #mediaScan .scanner-detail-heading{display:flow-root}
-#mediaScan .scanner-detail-poster{float:left;width:clamp(105px,20vw,215px);aspect-ratio:2/3;object-fit:cover;border:1px solid #ffd15a80;border-radius:9px;margin:0 18px 14px 0;box-shadow:0 15px 35px #0008}
+#mediaScan .scanner-detail-poster{float:left;width:clamp(105px,26vw,215px);height:auto;max-height:none;aspect-ratio:auto;object-fit:contain;border:1px solid #ffd15a80;border-radius:9px;margin:0 18px 14px 0;box-shadow:0 15px 35px #0008}
 #mediaScan .scanner-detail .scanner-detail-eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.18em;color:#ffd15a;margin:0 0 14px}
 #mediaScan .scanner-detail .scanner-detail-title{margin:0 0 8px;color:#ffd15a;font-size:clamp(29px,4vw,48px);line-height:1.12;overflow-wrap:anywhere}
 #mediaScan .scanner-detail-meta{color:#bfd8f4;font-size:14px;line-height:1.5;margin:7px 0}
@@ -121,6 +121,12 @@ nav.display-nav[hidden]{display:none!important}
 #mediaScan .scanner-detail-notice{color:#ffd15a;font-size:13px;line-height:1.5;margin:15px 0}
 #mediaScan .scanner-detail-collection{border:1px solid #ffd15a;border-radius:12px;padding:14px;background:linear-gradient(120deg,#092d63,#10448b)}
 #mediaScan .scanner-detail-collection h2{color:#ffd15a;font-size:18px;margin:0 0 10px}
+#mediaScan .scanner-detail-tracking{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#mediaScan .scanner-detail-track{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:74px;gap:5px;padding:12px 6px;background:#082650;border:1px solid #ffd15a60;border-radius:9px;text-align:center}
+#mediaScan .scanner-detail-track strong{font-size:19px;color:#fff}
+#mediaScan .scanner-detail-track span{font-size:12px;color:#bfd8f4}
+#mediaScan .scanner-detail-collection .scanner-detail-notice{margin:12px 0 0;color:#bfd8f4}
+#mediaScan .scanner-detail-footer{text-align:center;font-size:12px;color:#bfd8f4;margin:3px 0 12px}
 #mediaScan .scanner-detail-season{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #ffd15a80;border-radius:9px;background:linear-gradient(110deg,#082650,#134780);padding:12px 10px;margin:7px 0;font-size:13px}
 #mediaScan .scanner-detail-season strong{color:#ffd15a}
 #mediaScan .scanner-detail-season span{color:#bfd8f4}
