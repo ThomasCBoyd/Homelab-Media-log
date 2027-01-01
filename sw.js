@@ -1,5 +1,5 @@
 /* TV Land offline shell. Never cache personal collection records or TMDB API responses. */
-const VERSION='tv-land-shell-ventura-1.3-scanner-full-detail-7';
+const VERSION='tv-land-shell-ventura-1.3-scanner-full-detail-8';
 const POSTERS='tv-land-posters-v1';
 const MAX_POSTERS=180;
 function posterRequest(url){
@@ -52,11 +52,17 @@ self.addEventListener('fetch',event=>{
  if(!allowed)return;
  event.respondWith((async()=>{
   const cache=await caches.open(VERSION);
+  // Prefer the live shell on every online visit. A precached build is only an offline fallback.
+  // Never serve old code ahead of a successfully fetched online response.
+  let response, failure;
+  try{
+   response=await fetch(request,{cache:'no-cache'});
+   if(response.status<500)return response;
+  }catch(error){failure=error}
   const cached=await cache.match(request,{ignoreSearch:true});
   if(cached)return cached;
-  try{return await fetch(request)}catch(error){
-   if(request.mode==='navigate'){const fallback=await cache.match('./index.html');if(fallback)return fallback}
-   throw error;
-  }
+  if(request.mode==='navigate'){const fallback=await cache.match('./index.html');if(fallback)return fallback}
+  if(response)return response;
+  throw failure||Error('TV Land is offline');
  })());
 });
