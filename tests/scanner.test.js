@@ -205,13 +205,13 @@ test('unknown series detail is previewed without saving, then Add opens full ser
  readableCollectionForDiscovery:()=>data,existingTitle:(hit,record)=>record.items.find(x=>x.id===hit.id),
  appendDiscovery:(next,hit,info,channel,owned)=>{next.items.push({...hit,owned,channel});return hit.id;},
  persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},openShow(item){assert.equal(item.id,3);state.opens++;},
- ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>[{id:3,title:'Known Series',kind:'show',category:'TV series'}],request:async(path,{id})=>{assert.equal(path,'/tv/details');return {id,backdrop_path:'/series.jpg',status:'Ended',seasons:[{season_number:1,name:'Season 1',episode_count:12}]};},fields:()=>({description:'Series overview',year:'2008',genres:'Animation',poster:'https://image.tmdb.org/t/p/w500/series.jpg'})}};
+ ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>[{id:3,title:'Known Series',kind:'show',category:'TV series'}],request:async(path,{id})=>{assert.equal(path,'/tv/details');return {id,backdrop_path:'/series.jpg',status:'Ended',number_of_episodes:12,seasons:[{season_number:1,name:'Season 1',episode_count:12}]};},fields:()=>({description:'Series overview',year:'2008',genres:'Animation',poster:'https://image.tmdb.org/t/p/w500/series.jpg'})}};
  vm.runInNewContext(source+'\nopenMediaScanner();',context);
  const dlg=document.getElementById('mediaScan'),get=text=>dlg.all.find(n=>n.textContent===text);
  try{
    await until(()=>get('Add to TV Shows'));
    const card=dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title'));
-   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Series overview'));assert.ok(get('2008 · Animation · Ended'));assert.ok(get('TV SERIES'));assert.ok(get('Owned —'));assert.ok(get('12 episodes'));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-art'&&n.src.endsWith('/series.jpg')));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-poster'));
+   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Series overview'));assert.ok(get('2008 · Animation · Ended'));assert.ok(get('TV SERIES'));assert.ok(get('Owned —'));assert.ok(get('12 episodes'));assert.ok(get('My Collection'));assert.ok(get('0/12'));assert.ok(get('Episodes Owned'));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-art'&&n.src.endsWith('/series.jpg')));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-poster'));
    get('‹ Back to scan').onclick();assert.equal(state.saves,0);assert.equal(state.starts,1);
    await dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title')).onclick();
    await dlg.all.find(n=>n.tag==='button'&&n.textContent==='Add to TV Shows'&&n.parent.cls==='scanner-detail-hero').onclick();
@@ -237,7 +237,7 @@ test('unknown movie detail uses cinematic layout and Add opens full movie page',
  try{
    await until(()=>get('Add to Movies'));
    const card=dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title'));
-   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Movie overview'));assert.ok(get('2005 · Comedy, Romance · 118 minutes'));assert.ok(get('MOVIE'));assert.ok(get('Owned —'));assert.ok(!get('Seasons & Episodes'));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-art'&&n.src.endsWith('/movie.jpg')));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-poster'));
+   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Movie overview'));assert.ok(get('2005 · Comedy, Romance · 118 minutes'));assert.ok(get('MOVIE'));assert.ok(get('Owned —'));assert.ok(!get('Seasons & Episodes'));assert.ok(get('My Collection'));assert.equal(dlg.all.filter(n=>n.cls==='scanner-detail-track').length,4);assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-art'&&n.src.endsWith('/movie.jpg')));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-poster'));
    get('‹ Back to scan').onclick();assert.equal(state.saves,0);assert.equal(state.starts,1);
    await dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title')).onclick();
    await dlg.all.find(n=>n.tag==='button'&&n.textContent==='Add to Movies'&&n.parent.cls==='scanner-detail-hero').onclick();
