@@ -205,16 +205,42 @@ test('unknown series detail is previewed without saving, then Add opens full ser
  readableCollectionForDiscovery:()=>data,existingTitle:(hit,record)=>record.items.find(x=>x.id===hit.id),
  appendDiscovery:(next,hit,info,channel,owned)=>{next.items.push({...hit,owned,channel});return hit.id;},
  persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},openShow(item){assert.equal(item.id,3);state.opens++;},
- ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>[{id:3,title:'Known Series',kind:'show',category:'TV series'}],request:async(path,{id})=>{assert.equal(path,'/tv/details');return {id};},fields:()=>({description:'Series overview'})}};
+ ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>[{id:3,title:'Known Series',kind:'show',category:'TV series'}],request:async(path,{id})=>{assert.equal(path,'/tv/details');return {id,backdrop_path:'/series.jpg',status:'Ended',seasons:[{season_number:1,name:'Season 1',episode_count:12}]};},fields:()=>({description:'Series overview',year:'2008',genres:'Animation',poster:'https://image.tmdb.org/t/p/w500/series.jpg'})}};
  vm.runInNewContext(source+'\nopenMediaScanner();',context);
  const dlg=document.getElementById('mediaScan'),get=text=>dlg.all.find(n=>n.textContent===text);
  try{
    await until(()=>get('Add to TV Shows'));
    const card=dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title'));
-   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Series overview'));
+   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Series overview'));assert.ok(get('2008 · Animation · Ended'));assert.ok(get('TV SERIES'));assert.ok(get('Owned —'));assert.ok(get('12 episodes'));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-art'&&n.src.endsWith('/series.jpg')));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-poster'));
    get('‹ Back to scan').onclick();assert.equal(state.saves,0);assert.equal(state.starts,1);
    await dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title')).onclick();
-   await dlg.all.find(n=>n.tag==='button'&&n.textContent==='Add to TV Shows'&&n.parent.cls==='scanner-detail').onclick();
+   await dlg.all.find(n=>n.tag==='button'&&n.textContent==='Add to TV Shows'&&n.parent.cls==='scanner-detail-hero').onclick();
+   assert.equal(state.saves,1);assert.equal(state.opens,1);assert.equal(state.stops,1);assert.equal(data.items[0].owned,true);
+ }finally{if(dlg.open)dlg.close();}
+});
+
+test('unknown movie detail uses cinematic layout and Add opens full movie page',async()=>{
+ const body=new Node('body'),state={saves:0,opens:0,starts:0,stops:0};
+ let data={items:[],channels:[],scanCodes:{'012345678905':'Known Movie'}};
+ const el=(...a)=>new Node(...a),button=(title,cls,onclick)=>Object.assign(el('button',cls,title),{onclick});
+ const document={body,createElement:el,getElementById:id=>body.all.find(n=>n.id===id),addEventListener(){},removeEventListener(){}};
+ const track={stop(){state.stops++;}},stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
+ const window={addEventListener(){},removeEventListener(){},BarcodeDetector:class{async detect(){return [{rawValue:'012345678905'}];}},Tesseract:{createWorker:async()=>({setParameters:async()=>{},terminate:async()=>{},recognize:async()=>({data:{lines:[]}})})}};
+ const context={window,document,el,button,setTimeout,confirm:()=>true,
+ navigator:{mediaDevices:{getUserMedia:async()=>{state.starts++;return stream;}}},
+ readableCollectionForDiscovery:()=>data,existingTitle:(hit,record)=>record.items.find(x=>x.id===hit.id),
+ appendDiscovery:(next,hit,info,channel,owned)=>{next.items.push({...hit,owned,channel});return hit.id;},
+ persistCollection:next=>{data=next;state.saves++;return true;},render(){},rememberPlace(){},openMovie(item){assert.equal(item.id,3);state.opens++;},
+ ClassicMetadata:{normalize:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),discover:async()=>[{id:3,title:'Known Movie',kind:'movie',category:'Movie'}],request:async(path,{id})=>{assert.equal(path,'/movie/details');return {id,backdrop_path:'/movie.jpg'};},fields:()=>({description:'Movie overview',year:'2005',genres:'Comedy, Romance',runtime:'118 minutes',poster:'https://image.tmdb.org/t/p/w500/movie.jpg'})}};
+ vm.runInNewContext(source+'\nopenMediaScanner();',context);
+ const dlg=document.getElementById('mediaScan'),get=text=>dlg.all.find(n=>n.textContent===text);
+ try{
+   await until(()=>get('Add to Movies'));
+   const card=dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title'));
+   await card.onclick();assert.equal(state.saves,0);assert.ok(get('Movie overview'));assert.ok(get('2005 · Comedy, Romance · 118 minutes'));assert.ok(get('MOVIE'));assert.ok(get('Owned —'));assert.ok(!get('Seasons & Episodes'));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-art'&&n.src.endsWith('/movie.jpg')));assert.ok(dlg.all.some(n=>n.cls==='scanner-detail-poster'));
+   get('‹ Back to scan').onclick();assert.equal(state.saves,0);assert.equal(state.starts,1);
+   await dlg.all.find(n=>n.tag==='button'&&n.cls.includes('scanner-match-title')).onclick();
+   await dlg.all.find(n=>n.tag==='button'&&n.textContent==='Add to Movies'&&n.parent.cls==='scanner-detail-hero').onclick();
    assert.equal(state.saves,1);assert.equal(state.opens,1);assert.equal(state.stops,1);assert.equal(data.items[0].owned,true);
  }finally{if(dlg.open)dlg.close();}
 });
